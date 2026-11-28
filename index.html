@@ -39,6 +39,7 @@
 <link rel="apple-touch-icon" href="./favicon.png?v=20261122b">
 <link rel="preload" href="./assets/jamaica-parrot-hero-v2.avif" as="image" type="image/avif">
 <link rel="stylesheet" href="./assets/jamaica-search-ui.css">
+<link rel="stylesheet" href="./assets/jamaica-marketplace-v130.css">
 </head>
 <body>
 <header class="top">
@@ -60,8 +61,8 @@
 <main><section class="hero" id="top"><div class="wrap heroGrid">
  <div>
   <span class="kicker">✈ Туры с перелётом · Иркутск и другие города</span>
-  <h1>Отдых начинается <em>с правильного выбора.</em></h1>
-  <p>Страна, даты, отель и предварительная цена — в одном поиске. Сравнивайте варианты путешествий и изучайте отели, не уходя с JAMAICA.</p>
+  <h1>Весь отдых — <em>в одном поиске JAMAICA.</em></h1>
+  <p>Туры с перелётом из вашего города. Сравнивайте направления, даты, длительности и отели.</p>
   <div class="heroFine">Окончательная цена, наличие мест и перелёт проверяются перед договором и оплатой.</div>
  </div>
  <div class="heroArt" aria-label="Весёлый фирменный попугай JAMAICA в фиолетовых очках" role="img">
@@ -109,6 +110,12 @@
   </div>
  </form>
 </section></div>
+<section class="wrap marketShelf" id="marketplace" aria-label="Витрина направлений JAMAICA">
+ <div class="marketShelfHead"><div><h2>Куда полететь?</h2><p id="marketOrigin">Направления с недавно проверенными турами из выбранного города.</p></div><a href="#offers">Все результаты ↓</a></div>
+ <div id="marketCountries" class="marketGrid" aria-label="Направления с найденными турами"></div>
+ <p id="marketEmpty" class="marketEmpty" role="status">Загружаем витрину направлений…</p>
+ <section id="marketNear" class="marketNear" hidden aria-label="Ближайшие вылеты"><h3>Вылеты в ближайшие 7 дней</h3><div id="marketNearCountries" class="marketGrid"></div></section>
+</section>
 <section class="section offerSection" id="offers"><div class="wrap">
 <div class="sectionHead"><div><div class="sectionTag">Результаты поиска</div>
 <h2>Найдите подходящий тур</h2>
@@ -267,6 +274,7 @@
 <script src="./scripts/departure-geo.js"></script>
 <script src="./scripts/search-recovery.js"></script>
 <script src="./scripts/application-reference.js"></script>
+<script src="./scripts/marketplace-v130.js"></script>
 <script>
 (function(){
 "use strict";
@@ -912,9 +920,9 @@ function interleaveCountries(rows){
  return window.JamaicaCountryOffers.interleaveCountries(rows);
 }
 let quickCountriesExpanded=false;
-function resetCatalogRestrictions(country=""){
+function resetCatalogRestrictions(country="",range=null){
  $("destination").value=country;sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";
- $("dateFrom").value="";$("dateTo").value="";$("dateTo").min="";
+ $("dateFrom").value=range?.from||"";$("dateTo").value=range?.to||"";$("dateTo").min=range?.from||"";
  selectedNights.clear();
  $("hotelSearch").value="";$("budget").value="";$("favoritesOnly").checked=false;
  syncNightPickers();sourceFilterOptions();form.requestSubmit();
@@ -1156,9 +1164,36 @@ $("historicalHotels").addEventListener("toggle",()=>{
  if($("historicalHotels").open){renderHistoricalHotels(true);void loadHistoricalHotels();}
 });
 $("historicalHotelsMore").addEventListener("click",()=>{historicalHotelLimit+=24;renderHistoricalHotels();});
+function renderMarketplace(){
+ const moment=Date.now(),city=$("departure").value.trim(),partyTwo=Travelers.isTwoAdults(travelerUI.current());
+ const groups=window.JamaicaMarketplace.summary(verifiedRows(),city,row=>partyTwo?referencePrice(row):null,moment);
+ $("marketOrigin").textContent="Из "+city+" · только недавно проверенные варианты. Цена уточняется перед оформлением.";
+ const tile=(g,near=false)=>{
+  const b=el("button","marketTile");b.type="button";
+  b.append(el("strong","",g.country));
+  const amount=near?g.nearMin:g.minPrice;
+  b.append(el("span","marketPrice",amount===null?"Цена уточняется":"от "+amount.toLocaleString("ru-RU")+" ₽"));
+  b.append(el("small","",amount===null?(partyTwo?"Новая проверка цены необходима":"Расчёт для выбранного состава"):"за 2 взрослых на момент проверки"));
+  b.append(el("small","",(near?g.nearCount:g.count).toLocaleString("ru-RU")+" вариантов"+(near?"":" · "+g.dates.length+" дат")));
+  if(!near)b.append(el("small","","Ночей: "+g.nights.join(", ")));
+  b.append(el("span","marketLink","Смотреть туры →"));
+  b.addEventListener("click",()=>{
+   const from=new Date(moment).toISOString().slice(0,10),to=new Date(moment+7*86400000).toISOString().slice(0,10);
+   resetCatalogRestrictions(g.country,near?{from,to}:null);
+  });
+  return b;
+ };
+ const frag=document.createDocumentFragment(),nearFrag=document.createDocumentFragment();
+ for(const g of groups.slice(0,12))frag.append(tile(g));
+ const near=groups.filter(g=>g.nearCount>0).sort((a,b)=>(a.nearMin??Infinity)-(b.nearMin??Infinity)||b.nearCount-a.nearCount);
+ for(const g of near.slice(0,4))nearFrag.append(tile(g,true));
+ $("marketCountries").replaceChildren(frag);$("marketNearCountries").replaceChildren(nearFrag);
+ $("marketNear").hidden=!near.length;$("marketEmpty").hidden=groups.length>0;
+ $("marketEmpty").textContent=previewsLoaded?"Свежие варианты из выбранного города пока не получены. Ниже доступны другие направления и ранее проверенные даты.":"Загружаем витрину направлений…";
+}
 function renderTourPreviews(reset=true){
  const target=$("previewCards"),more=$("previewMore");
- if(reset){target.replaceChildren();previewVisible=0;}
+ if(reset){target.replaceChildren();previewVisible=0;renderMarketplace();}
  const origin=$("departure").value.trim().toLocaleLowerCase("ru");
  const country=$("destination").value.trim().toLocaleLowerCase("ru");
  const date=$("dateFrom").value,dateTo=$("dateTo").value;
@@ -1622,15 +1657,17 @@ async function loadVisualProofs(render=true){
    renderTourPreviews(true);
  }
 }
-async function loadTourPreviews(){
+async function loadTourPreviews(proofReady=Promise.resolve()){
  const serial=++previewLoadSerial;
  try{
-  const response=await fetch("./tour-previews.json",{cache:"no-store"});
+  const response=await fetch("./tour-previews.json",{cache:"no-store",signal:AbortSignal.timeout(12000)});
   if(!response.ok)throw Error("PREVIEW_FEED_HTTP");
   const data=await response.json();
   if(data.schema!=="jamaica.tour-previews.v1"||data.bookable!==false||
      data.quote_verified!==false||data.availability_verified!==false||
      !Array.isArray(data.previews)||data.previews.length>8000)throw Error("PREVIEW_FEED_INVALID");
+  // Download root and proofs in parallel, but do not install new rows before proofs settle.
+  await proofReady;
   const refreshed=Date.parse(data.refreshed_at_utc||"");
   const age=Date.now()-refreshed;
   previewPriceFresh=Number.isFinite(refreshed)&&age>=-60000&&age<=30*60*1000;
@@ -1735,6 +1772,7 @@ async function loadTourPreviews(){
    }
   }
  }catch(e){
+  await proofReady;
   $("previewUpdatedAt").textContent="Не удалось проверить обновление каталога. Последняя загруженная копия может быть устаревшей.";
   sourceFilterOptions();renderTourPreviews(true);
  }
@@ -1751,24 +1789,24 @@ async function refreshCatalog(){
  if(catalogRefreshInFlight)return;
  catalogRefreshInFlight=true;
  try{
-  const secondFeed=window.JamaicaApplicationReference.load();
+  const secondFeed=window.JamaicaApplicationReference.load().then(rows=>{
+   applicationRows=rows;
+   if(rows.length)previewsLoaded=true;
+   sourceFilterOptions();renderTourPreviews(true);
+  });
   const hourlyLoad=loadHourlyCheckedDates();
-  await loadVisualProofs(false);
-  await loadTourPreviews();
-  applicationRows=await secondFeed;
-  await hourlyLoad;
-  if(applicationRows.length)previewsLoaded=true;
+  const proofReady=loadVisualProofs(false);
+  await Promise.all([proofReady,loadTourPreviews(proofReady)]);
+  await Promise.all([secondFeed,hourlyLoad]);
   sourceFilterOptions();renderTourPreviews(true);
   // Pages can briefly serve different generations of the two files. Retry
   // the pair with bounded delays; never relax proof or exact-price checks.
-  const needsPairRetry=()=>previewRecords.some(row=>row.status==="REFERENCE_PRICE_LIST_ONLY"&&
-   (!visualProofs.has(row.id)||(row.price_source==="BG_EXACT_SELECTED_GREEN_BROWSER"&&
-    row.price_observed_at_utc!==visualProofs.get(row.id)?.observed_at_utc)));
+  const needsPairRetry=()=>window.JamaicaMarketplace.needsPairRetry(previewRecords,visualProofs);
   for(const delay of [650,1800]){
    if(!needsPairRetry())break;
    await new Promise(resolve=>setTimeout(resolve,delay));
-   await loadVisualProofs(false);
-   await loadTourPreviews();
+   const retryProofReady=loadVisualProofs(false);
+   await Promise.all([retryProofReady,loadTourPreviews(retryProofReady)]);
   }
  }finally{
   lastCatalogRefreshAt=Date.now();catalogRefreshInFlight=false;
