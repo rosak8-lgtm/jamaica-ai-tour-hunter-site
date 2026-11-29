@@ -42,6 +42,19 @@ function shelves(rows,origin,priceOf,now=Date.now()){
  };
  return {near:pick(local.filter(r=>r.depart_date<=end)),value:pick(local),long:pick(local.filter(r=>r.nights>=10))};
 }
+// Input rows must pass the publication gate before reaching this projection.
+function durationCounts(rows,{origin="",country="",from="",to=""}={}){
+ const norm=s=>String(s??"").trim().toLocaleLowerCase("ru");
+ const city=norm(origin),dest=norm(country),counts=new Map();
+ for(const r of rows){
+  if(!r||!Number.isInteger(r.nights)||r.nights<3||r.nights>180||
+     !/^\d{4}-\d{2}-\d{2}$/.test(r.depart_date||""))continue;
+  if((city&&norm(r.origin)!==city)||(dest&&norm(r.country)!==dest)||
+     (from&&r.depart_date<from)||(to&&r.depart_date>to))continue;
+  counts.set(r.nights,(counts.get(r.nights)||0)+1);
+ }
+ return counts;
+}
 function stars(raw){
  if(typeof raw==="number"&&Number.isInteger(raw)&&raw>=1&&raw<=5)return raw;
  if(typeof raw!=="string")return null;
@@ -51,5 +64,5 @@ function hotelFilter(rows,{country="",resort="",star="",query=""}={}){
  const norm=s=>String(s??"").trim().toLocaleLowerCase("ru");
  return rows.filter(r=>(!country||norm(r.country)===norm(country))&&(!resort||norm(r.resort)===norm(resort))&&(!star||stars(r.stars)===Number(star))&&(!query||norm([r.name,r.country,r.resort].join(" ")).includes(norm(query))));
 }
-root.JamaicaCommercial=Object.freeze({key,group,minimum,calendar,shelves,stars,hotelFilter});
+root.JamaicaCommercial=Object.freeze({key,group,minimum,calendar,shelves,durationCounts,stars,hotelFilter});
 })(typeof window!=="undefined"?window:globalThis);
