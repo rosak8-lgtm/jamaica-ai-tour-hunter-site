@@ -686,9 +686,24 @@ def main():
                        "COUNTRY_FILTER_DID_NOT_REFRESH_PREVIEWS")
                 ensure(page.locator("#previewCards article.offerCard").count()>0,
                        "EXACT_DATE_RANGE_EXCLUDED_SOURCE_RECORD")
-                page.locator("#dateFrom").fill("")
-                page.locator("#dateTo").fill("")
-                page.locator("#tourSearchForm button[type=submit]").click()
+                calendar=page.locator("#priceCalendarV133")
+                ensure(calendar.locator("#priceCalendarDates button").count()==1+len(selected_dates),
+                       "V137_CALENDAR_LOST_ALTERNATIVE_DATES")
+                if calendar.get_attribute("open") is None:
+                    calendar.locator("summary").click()
+                ensure(calendar.locator("button[aria-pressed='true']").count()==1,
+                       "V137_EXACT_DATE_NOT_HIGHLIGHTED")
+                if len(selected_dates)>1:
+                    calendar.locator("#priceCalendarDates button").last.click()
+                    ensure(page.locator("#dateFrom").input_value()==selected_dates[-1] and
+                           page.locator("#dateTo").input_value()==selected_dates[-1],
+                           "V137_ALTERNATIVE_DATE_NOT_APPLIED")
+                calendar.locator("#priceCalendarDates button").first.click()
+                ensure(not page.locator("#dateFrom").input_value() and not page.locator("#dateTo").input_value(),
+                       "V137_CLEAR_DATES_FAILED")
+                ensure(page.locator("#destination").input_value()==test_country,
+                       "V137_CLEAR_DATES_LOST_COUNTRY")
+                print("V137_INDEPENDENT_PRICE_CALENDAR_PASS",flush=True)
 
                 link=page.locator('#previewCards article.offerCard a[href^="preview.html?id="]').first
                 href=link.get_attribute("href")
