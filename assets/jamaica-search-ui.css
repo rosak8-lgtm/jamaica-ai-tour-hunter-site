@@ -38,7 +38,7 @@ body{background:var(--bg);color:var(--ink)}
 .searchHead{margin-bottom:13px}
 .searchHead h2{font-size:19px}
 .searchHead .micro{max-width:410px;text-align:right}
-.fieldsMain{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:0;border:1px solid #e0dce4;border-radius:13px;background:white;overflow:hidden}
+.fieldsMain{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:0;border:1px solid #e0dce4;border-radius:13px;background:white;overflow:visible}
 .fieldsMain .field{grid-column:span 2!important;border-right:1px solid #e7e2ea;display:flex;justify-content:center;padding:9px 11px 10px;gap:3px;min-width:0}
 .fieldsMain .field.wide{grid-column:span 3!important}
 .fieldsMain .field:last-child{border-right:0}
@@ -298,3 +298,20 @@ body{background:var(--bg);color:var(--ink)}
 .alternativeTourCard .alternativeTourPrice{margin-top:auto;color:#176345}
 .alternativeTourCard .btn{width:100%;text-align:center;box-sizing:border-box}
 @media(max-width:580px){.alternativeTourCards{grid-template-columns:1fr}.alternativeTourCard{padding:12px}}
+
+/* V135: the duration menu must never be clipped by the search grid or sidebar. */
+.fieldsMain .field:has(>.nightPicker[open]){position:relative;z-index:45}
+#nightPicker>summary span,#filterNightPicker>summary span{white-space:normal;overflow-wrap:anywhere;text-overflow:clip;line-height:1.25}
+#nightPicker .nightChoice,#filterNightPicker .nightChoice{white-space:normal;overflow:visible;text-overflow:clip}
+#nightPicker .nightChoice input,#filterNightPicker .nightChoice input{flex:none;width:17px;height:17px;min-width:17px;min-height:17px}
+#filterNightPicker .nightPanel{position:static;width:100%;margin-top:6px;box-shadow:none;padding:9px}
+#filterNightPicker .nightChoices{grid-template-columns:repeat(2,minmax(0,1fr))}
+#filterNightPicker .nightActions{flex-wrap:wrap}
+#filterNightPicker .nightActions button{flex:1;padding:8px}
+@media(min-width:1051px){#nightPicker .nightPanel{left:auto;right:0}}
+@media(max-width:1050px){
+ .fieldsMain .field:has(>#nightPicker[open]){grid-column:1/-1!important}
+ #nightPicker .nightPanel{position:static;width:100%;margin-top:6px;box-shadow:none}
+ #nightPicker .nightChoices{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:480px){#nightPicker .nightChoices{grid-template-columns:repeat(2,minmax(0,1fr))}}
