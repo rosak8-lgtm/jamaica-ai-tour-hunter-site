@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import './test-traveler-party.mjs';
 import './test-inquiry-receipt-v139.mjs';
+import './test-duration-availability-v141.mjs';
 
 const page=fs.readFileSync('index.html','utf8');
 const partyWindow={};
