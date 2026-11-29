@@ -163,6 +163,46 @@ def main():
                         print("V135_DURATION_GEOMETRY_PASS viewport="+str(width),flush=True)
                     finally:
                         picker_page.close()
+                # V144: independently injected reference dates are NOT offer evidence.
+                source_page=browser.new_page(viewport={"width":390,"height":844})
+                try:
+                    moment=datetime.now(timezone.utc)
+                    d1=(moment.date()+timedelta(days=35)).isoformat()
+                    d2=(moment.date()+timedelta(days=70)).isoformat()
+                    source_feed={"schema":"jamaica.source-calendar-directory.v1",
+                                 "classification":"SOURCE_CALENDAR_ONLY_NOT_OFFERS",
+                                 "routes":[{"origin":"Иркутск","country":"Египет",
+                                     "observed_at_utc":moment.isoformat(),
+                                     "dates":[{"date":d1,"nights":[5,7]},{"date":d2,"nights":[8,10]}]}]}
+                    source_page.route("**/departure-geo-config.json",lambda route:route.fulfill(
+                        status=200,content_type="application/json",body='{"schema":"jamaica.departure-geo-config.v1","enabled":false,"endpoint":""}'))
+                    source_page.route("**/tour-visual-evidence.json",lambda route:route.fulfill(
+                        status=200,content_type="application/json",body=json.dumps(empty_proofs)))
+                    source_page.route("**/application-reference.json",lambda route:route.fulfill(status=404,body=""))
+                    source_page.route("**/source-calendar-directory.json",lambda route:route.fulfill(
+                        status=200,content_type="application/json",body=json.dumps(source_feed,ensure_ascii=False)))
+                    source_page.goto(base,wait_until="domcontentloaded")
+                    source_panel=source_page.locator("#sourceCalendarV144")
+                    source_panel.wait_for(state="visible",timeout=15000)
+                    source_panel.locator("summary").click()
+                    source_panel.locator("#sourceCalendarRoutesV144 button").first.click()
+                    month=source_panel.locator("#sourceCalendarMonthV144")
+                    month.wait_for(state="visible")
+                    ensure(month.locator("option").count()==2,"V144_MONTH_OPTIONS_MISSING")
+                    month.select_option(d2[:7])
+                    dates=source_panel.locator("#sourceCalendarDatesV144 button")
+                    ensure(dates.count()==1 and "8, 10" in dates.first.inner_text(),
+                           "V144_WRONG_MONTH_DATES")
+                    dates.first.click()
+                    ensure(source_page.locator("#destination").input_value()=="Египет" and
+                           source_page.locator("#dateFrom").input_value()==d2 and
+                           source_page.locator("#dateTo").input_value()==d2,
+                           "V144_REFERENCE_DATE_NOT_APPLIED")
+                    ensure(source_page.locator("#previewCards article.offerCard").count()==0,
+                           "V144_METADATA_BYPASSED_OFFER_GATE")
+                    print("V144_SOURCE_CALENDAR_CHROMIUM_PASS",flush=True)
+                finally:
+                    source_page.close()
                 # Independent local-only history fixture: no live proof, no offers.
                 historical=browser.new_page(viewport={"width":390,"height":844})
                 try:

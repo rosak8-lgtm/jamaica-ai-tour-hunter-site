@@ -3,6 +3,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from scripts.test_source_calendar_directory import Tests as SourceCalendarDirectoryTests
 from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path

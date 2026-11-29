@@ -1006,9 +1006,29 @@ def publish(env):
                        previous_pegas.get("previews")!=pegas_feed["previews"] or
                        previous_pegas.get("bookable") is not False or
                        previous_pegas.get("quote_verified") is not False)
+    # V144: optional, separately classified date metadata. Never used for offer eligibility.
+    calendar_path=CHECKOUT/"source-calendar-directory.json"
+    calendar_changed=False
+    calendar_bytes=None
+    try:
+        if os.environ.get("JAMAICA_ENABLE_PUBLIC_SOURCE_CALENDAR")=="yes" or calendar_path.exists():
+            import source_calendar_directory as source_calendar
+            if calendar_path.is_symlink():raise ValueError("SOURCE_CALENDAR_PATH")
+            payload=(source_calendar.project(directory) if
+                os.environ.get("JAMAICA_ENABLE_PUBLIC_SOURCE_CALENDAR")=="yes" else
+                {"schema":source_calendar.SCHEMA,"classification":source_calendar.CLASSIFICATION,"routes":[]})
+            calendar_bytes=json.dumps(payload,ensure_ascii=False,separators=(",",":")).encode("utf-8")+b"\n"
+            if len(calendar_bytes)>source_calendar.MAX_BYTES:raise ValueError("SOURCE_CALENDAR_TOO_LARGE")
+            old=calendar_path.read_bytes() if calendar_path.is_file() and calendar_path.stat().st_size<=source_calendar.MAX_BYTES else None
+            calendar_changed=old!=calendar_bytes
+            log("JAMAICA_SOURCE_CALENDAR_ROUTES_V144",len(payload["routes"]))
+    except Exception:
+        calendar_changed=False
+        calendar_bytes=None
+        log("JAMAICA_SOURCE_CALENDAR_V144","OPTIONAL_PROJECTION_HOLD")
     changed_dir=bool(run(["git","status","--porcelain","--","destination-directory.json"],
                          cwd=CHECKOUT,env=env).stdout.strip())
-    if not changed_dir and not visual_changed and not pegas_changed and not history_changed and not hotel_history_changed and not needs_publish(previous,public_root):
+    if not changed_dir and not visual_changed and not pegas_changed and not history_changed and not hotel_history_changed and not calendar_changed and not needs_publish(previous,public_root):
         save_recent_source_cache(next_cache) if next_cache is not None else None
         log("JAMAICA_ORACLE_PUBLISH","NO_CHANGE_GITHUB_COMMIT_SKIPPED")
         return
@@ -1058,6 +1078,18 @@ def publish(env):
         if len(data)>8_000_000:raise CatalogHold("PEGAS_PUBLIC_FEED_TOO_LARGE")
         pegas_path.write_bytes(data)
         paths.append("application-reference.json")
+    if calendar_changed and calendar_bytes is not None:
+        try:
+            if calendar_path.is_symlink():raise ValueError("SOURCE_CALENDAR_PATH")
+            with tempfile.NamedTemporaryFile(dir=CHECKOUT,prefix=".source-calendar-",delete=False) as output:
+                temp=Path(output.name)
+                output.write(calendar_bytes)
+            try:
+                temp.chmod(0o644)
+                os.replace(temp,calendar_path)
+                paths.append("source-calendar-directory.json")
+            finally:temp.unlink(missing_ok=True)
+        except (OSError,ValueError):log("JAMAICA_SOURCE_CALENDAR_V144","OPTIONAL_WRITE_HOLD")
     normalize_public_catalog_modes(CHECKOUT)
     run(["git","add","-A","--",*paths],cwd=CHECKOUT,env=env)
     staged=run(["git","diff","--cached","--quiet"],cwd=CHECKOUT,env=env,check=False)

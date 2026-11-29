@@ -195,6 +195,14 @@
  <p id="sourceSearchMonths" class="sourceSearchMonths"></p>
  <div id="observedMonthChoices" class="quickMonthChips" role="group" aria-label="Ранее наблюдавшиеся месяцы без свежих вариантов"></div>
 </details>
+<details class="sourceSearchCoverage" id="sourceCalendarV144" hidden>
+ <summary>Календарь направлений · справочные даты</summary>
+ <p class="sourceSearchDisclaimer">Даты и ночи в исходных прайс-листах. Это не найденные туры, не цены и не подтверждение мест. Выбор даты изменяет только фильтры каталога.</p>
+ <div id="sourceCalendarRoutesV144" class="sourceSearchCountryChips" role="group" aria-label="Направления со справочными датами"></div>
+ <label for="sourceCalendarMonthV144" id="sourceCalendarMonthLabelV144" hidden>Месяц вылета <select id="sourceCalendarMonthV144"></select></label>
+ <div id="sourceCalendarDatesV144" class="quickMonthChips" role="group" aria-label="Справочные даты выбранной страны"></div>
+ <p class="micro" id="sourceCalendarTimeV144"></p>
+</details>
 <section id="exactDateOptions" hidden aria-label="Найденные даты вылета" style="margin:12px 0 18px">
  <strong id="exactDateHeading">Найденные даты вылета</strong>
  <p class="micro">Даты и длительности из свежего каталога. Нажмите на подходящий вариант; изменения ваших фильтров указаны на кнопке.</p>
@@ -269,6 +277,7 @@
 <script src="./scripts/visual-selection.js"></script>
 <script src="./scripts/public-visual-policy.js"></script>
 <script src="./scripts/source-coverage.js"></script>
+<script src="./scripts/source-calendar-directory.js"></script>
 <script src="./scripts/hotel-media-feed.js"></script>
 <script src="./scripts/commons-hotel-media.js"></script>
 <script src="./scripts/traveler-party.js"></script>
@@ -588,6 +597,8 @@ let previewRecords=[],previewVisible=0;
 let hourlyCheckedPayload=null;
 let historicalHotelPayload=null,historicalHotelLoad=null,historicalHotelLoadedAt=0,historicalHotelLimit=24;
 let lastSourceCoverage=[];
+let sourceCalendarPayloadV144=null,sourceCalendarLoadingV144=false,sourceCalendarNextV144=0;
+let sourceCalendarMonthV144="",sourceCalendarScopeV144="";
 let sourceCoverageFirstExpanded=false;
 let visualProofs=new Map();
 let applicationRows=[];
@@ -1027,6 +1038,50 @@ function renderMonthShortcuts(){
  }
  $("quickMonths").replaceChildren(buttons);
 }
+function renderSourceCalendarV144(){
+ const root=$("sourceCalendarV144"),routes=$("sourceCalendarRoutesV144"),dates=$("sourceCalendarDatesV144"),stamp=$("sourceCalendarTimeV144");
+ const origin=$("departure").value.trim(),country=$("destination").value.trim();
+ const directoryNames=new Set(countries.map(c=>c.n));
+ const monthSelect=$("sourceCalendarMonthV144"),monthLabel=$("sourceCalendarMonthLabelV144");
+ monthLabel.hidden=true;
+ const data=(window.JamaicaSourceCalendar?.forOrigin(sourceCalendarPayloadV144,origin)||[]).filter(r=>directoryNames.has(r.country));
+ root.hidden=!data.length;routes.replaceChildren();dates.replaceChildren();stamp.textContent="";
+ if(!data.length)return;
+ for(const r of data){
+   const b=el("button","sourceSearchChip",r.country+" · "+r.dates.length+" дат в прайсах");
+   b.type="button";b.setAttribute("aria-pressed",String(country===r.country));
+   b.addEventListener("click",()=>{$("destination").value=r.country;sidebarResort.value="";form.requestSubmit();});routes.append(b);
+ }
+ const selected=data.find(r=>r.country===country);
+ if(!selected){stamp.textContent="Выберите страну, чтобы увидеть её календарь.";return;}
+ const scope=origin+"|"+country;
+ const months=[...new Set(selected.dates.map(d=>d.date.slice(0,7)))];
+ if(scope!==sourceCalendarScopeV144){sourceCalendarScopeV144=scope;sourceCalendarMonthV144=$("dateFrom").value.slice(0,7);}
+ if(!months.includes(sourceCalendarMonthV144))sourceCalendarMonthV144=months[0];
+ monthSelect.replaceChildren(...months.map(m=>{const o=el("option","",new Intl.DateTimeFormat("ru-RU",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(m+"-01T00:00:00Z")));o.value=m;return o;}));
+ monthSelect.value=sourceCalendarMonthV144;monthLabel.hidden=false;
+ monthSelect.onchange=()=>{sourceCalendarMonthV144=monthSelect.value;renderSourceCalendarV144();};
+ for(const d of selected.dates.filter(d=>d.date.startsWith(sourceCalendarMonthV144+"-"))){
+   const b=el("button","quickMonthChip",d.date.split("-").reverse().join(".")+" · "+d.nights.join(", ")+" ноч.");
+   b.type="button";
+   b.setAttribute("aria-pressed",String($("dateFrom").value===d.date&&$("dateTo").value===d.date));
+   b.addEventListener("click",()=>{$("dateFrom").value=d.date;$("dateTo").value=d.date;$("dateTo").min=d.date;form.requestSubmit();});
+   dates.append(b);
+ }
+ stamp.textContent="Получено "+new Date(selected.observed_at_utc).toLocaleString("ru-RU")+". Это только справочные даты; окончательное наличие проверяется отдельно.";
+}
+async function loadSourceCalendarV144(){
+ if(!window.JamaicaSourceCalendar||sourceCalendarLoadingV144||Date.now()<sourceCalendarNextV144)return;
+ sourceCalendarLoadingV144=true;
+ try{
+   const response=await fetch("./source-calendar-directory.json",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+   if(!response.ok)throw Error("SOURCE_CALENDAR_HTTP");
+   const data=await response.json();
+   sourceCalendarPayloadV144=data;
+   sourceCalendarNextV144=Date.now()+60000;
+ }catch{sourceCalendarNextV144=Date.now()+300000;}
+ finally{sourceCalendarLoadingV144=false;renderSourceCalendarV144();}
+}
 function renderSourceScanCoverage(){
  const root=$("sourceSearchCoverage"),chips=$("sourceSearchCountryChips");
  const countries=$("departure").value==="Иркутск"?lastSourceCoverage:[];
@@ -1280,6 +1335,7 @@ function renderTourPreviews(reset=true){
  renderCountryShortcuts($("destination").value.trim());
  renderMonthShortcuts();
  renderSourceScanCoverage();
+ renderSourceCalendarV144();
  renderHourlyCheckedDates();
  renderHistoricalHotels(reset);
  const budget=Number($("budget").value)||0;
@@ -1885,6 +1941,7 @@ async function refreshCatalog(){
    sourceFilterOptions();renderTourPreviews(true);
   });
   const hourlyLoad=loadHourlyCheckedDates().then(()=>renderHourlyCheckedDates());
+  void loadSourceCalendarV144();
   const proofReady=loadVisualProofs(false);
   await Promise.all([proofReady,loadTourPreviews(proofReady)]);
   await secondFeed;
