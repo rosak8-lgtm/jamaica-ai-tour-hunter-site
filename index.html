@@ -218,7 +218,7 @@
   <div id="alternativeTourMoreCards" class="alternativeTourCards"></div>
  </details>
 </section>
-<details id="priceCalendarV133" class="commercialCalendar" hidden><summary>Календарь минимальных цен</summary><p class="micro">Только найденные варианты по текущим фильтрам; пустая дата не означает отсутствие туров.</p><div id="priceCalendarDates" class="commercialRail"></div></details><div class="offerCards" id="previewCards" aria-live="polite"></div>
+<details id="priceCalendarV133" class="commercialCalendar" hidden><summary>Календарь минимальных цен</summary><p class="micro">Даты с найденными предложениями по выбранному маршруту, ночам и остальным фильтрам — независимо от установленного периода вылета. Пустая дата не означает отсутствие туров.</p><div id="priceCalendarDates" class="commercialRail"></div></details><div class="offerCards" id="previewCards" aria-live="polite"></div>
 <button class="loadMore" type="button" id="previewMore" hidden>Показать ещё варианты поездок</button>
 <details id="historicalHotels" style="margin:18px 0" aria-label="Ранее проверенные гостиницы">
  <summary id="historicalHotelsHeading">Ранее проверенные гостиницы за два часа</summary>
@@ -1203,10 +1203,17 @@ function renderCommercialShelves(rows,city,partyTwo,moment){
 function renderPriceCalendar(rows,partyTwo){
  const section=$("priceCalendarV133"),target=$("priceCalendarDates");
  const data=window.JamaicaCommercial.calendar(rows,row=>partyTwo?referencePrice(row):null);
+ const from=$("dateFrom").value,to=$("dateTo").value;
  section.hidden=!data.length;target.replaceChildren();
+ if(data.length){
+  const all=el("button","commercialDate","Все найденные даты");all.type="button";
+  all.setAttribute("aria-pressed",String(!from&&!to));
+  all.addEventListener("click",()=>{$("dateFrom").value="";$("dateTo").value="";$("dateTo").min="";form.requestSubmit();});target.append(all);
+ }
  for(const d of data){
   const b=el("button","commercialDate");b.type="button";
-  b.append(el("strong","",d.date.split("-").reverse().join(".")),el("span","",d.min===null?"Цена уточняется":d.min.toLocaleString("ru-RU")+" ₽"),el("small","",d.hotels+" групп · "+d.count+" вар."));
+  b.setAttribute("aria-pressed",String(d.date===from&&d.date===to));
+  b.append(el("strong","",d.date.split("-").reverse().join(".")),el("span","",d.min===null?"Цена уточняется":d.min.toLocaleString("ru-RU")+" ₽"),el("small","",d.hotels+" групп · "+d.count+" вар."),el("small","","Ночей: "+d.nights.join(", ")));
   b.addEventListener("click",()=>{$("dateFrom").value=d.date;$("dateTo").value=d.date;$("dateTo").min=d.date;form.requestSubmit();});
   target.append(b);
  }
@@ -1269,22 +1276,23 @@ function renderTourPreviews(reset=true){
  let list=verifiedRows().filter(x=>
    (!origin||x.origin.toLocaleLowerCase("ru")===origin)&&
    (!country||x.country.toLocaleLowerCase("ru")===country)&&
-   (!date||x.depart_date>=date)&&(!dateTo||x.depart_date<=dateTo)&&
    (!nights.length||nights.includes(x.nights))&&
    (!hotel||(x.hotel+" "+x.resort+" "+x.room).toLocaleLowerCase("ru").includes(hotel))&&
    (!resortFilter||x.resort.toLocaleLowerCase("ru")===resortFilter)&&
    (!budget||!partyTwoAdults||(referencePrice(x)!==null&&
                 referencePrice(x)<=budget*2))
  );
+ const favoriteOnly=$("favoritesOnly").checked;
+ const calendarScope=favoriteOnly?list.filter(x=>favoriteIds.has(x.id)):list;
+ list=calendarScope.filter(x=>(!date||x.depart_date>=date)&&(!dateTo||x.depart_date<=dateTo));
  if(partyTwoAdults&&sortMode!=="date"){
    list.sort(previewPriceCompare);
  }else{
    list.sort((a,b)=>a.depart_date.localeCompare(b.depart_date)||a.country.localeCompare(b.country,"ru"));
  }
  if(!country&&!(sortMode==="price"&&partyTwoAdults))list=interleaveCountries(list);
- if($("favoritesOnly").checked)list=list.filter(x=>favoriteIds.has(x.id));
  const variantTotal=list.length,hotelGroups=window.JamaicaCommercial.group(list);
- if(reset)renderPriceCalendar(list,partyTwoAdults);
+ if(reset)renderPriceCalendar(calendarScope,partyTwoAdults);
  const grouped=$("groupHotels").checked;
  const groupsByKey=new Map(hotelGroups.map(g=>[window.JamaicaCommercial.key(g.representative),g]));
  if(grouped)list=hotelGroups.map(g=>g.representative);

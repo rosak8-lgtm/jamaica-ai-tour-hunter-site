@@ -27,3 +27,7 @@
 .directoryFilters select{width:100%;min-width:0;padding:9px;background:white;border:1px solid var(--line);border-radius:9px;font:inherit;color:var(--ink)}
 #hotelGuideCards .destination .btn{font-size:12px;padding:9px;margin-top:10px}
 @media(max-width:580px){.commercialShelf{padding:12px}.commercialShelf h3{font-size:19px}.directoryFilters{grid-template-columns:1fr}.commercialTile{flex-basis:min(235px,76vw)}}
+
+/* V137: retain visible selection in the independent date calendar. */
+.commercialDate[aria-pressed="true"]{border-color:#007f86;background:#e9f6f4;box-shadow:inset 0 0 0 1px #007f86}
+.commercialDate:focus-visible{outline:2px solid #007f86;outline-offset:2px}

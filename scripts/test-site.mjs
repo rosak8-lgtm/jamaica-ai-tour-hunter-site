@@ -133,6 +133,8 @@ assert.ok(page.includes('favoriteIds.has(x.id)')&&page.includes('localStorage.se
 assert.ok(page.includes('✓ Проверено JAMAICA')&&page.includes('window.JamaicaPublicVisualPolicy.filter(previewRecords,visualProofs)')&&
   page.includes('checked disabled aria-label="Обязательное условие')&&
   page.includes('let list=verifiedRows().filter(x=>')&&
+  page.includes('const calendarScope=favoriteOnly?list.filter(x=>favoriteIds.has(x.id)):list;')&&
+  page.includes('list=calendarScope.filter(x=>(!date||x.depart_date>=date)&&(!dateTo||x.depart_date<=dateTo));')&&
   previewSelection.includes('Перелёт обратно')&&
   checkout.includes('flight_pair_evidence_verified!==true'),
   'Do not invent two green planes; all tour listings must require real bot proof');
