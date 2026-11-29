@@ -315,3 +315,9 @@ body{background:var(--bg);color:var(--ink)}
  #nightPicker .nightChoices{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:480px){#nightPicker .nightChoices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* V141: source-backed duration counts, not availability guarantees. */
+.nightPicker .nightChoiceText{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:1.2;white-space:normal}
+.nightPicker .nightChoiceCount{font-size:10px;font-weight:500;color:#675775;line-height:1.15;overflow-wrap:anywhere}
+.nightPicker .nightChoice:has(input:checked) .nightChoiceCount{color:#006970}
+.nightPicker .nightChoice{min-height:48px}
