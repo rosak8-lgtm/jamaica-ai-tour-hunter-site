@@ -251,6 +251,7 @@
 <summary class="hotelDirectorySummary"><span class="hotelDirectorySummaryText"><span class="sectionTag">Дополнительный поиск</span><strong>Каталог отелей по всем направлениям</strong><span class="micro">Найдите гостиницу по названию, стране или курорту. Наличие мест проверяется отдельно.</span></span><span class="hotelDirectorySummaryAction">Открыть каталог <span aria-hidden="true">⌄</span></span></summary>
 <div class="hotelDirectoryBody">
 <div class="sectionHead"><div><div class="sectionTag">Гостиницы</div><h2>Изучите интересующие отели</h2><p>Справочные сведения о гостиницах по странам и курортам. Доступность номеров и итоговая цена проверяются при подборе конкретного тура.</p></div><span class="count" id="hotelGuideCount">Загрузка полного каталога гостиниц…</span></div>
+<div class="directoryFilters"><label>Страна<select id="directoryCountry"><option value="">Все страны</option></select></label><label>Курорт<select id="directoryResort"><option value="">Все курорты</option></select></label><label>Категория<select id="directoryStars"><option value="">Все категории</option><option value="5">5 ★</option><option value="4">4 ★</option><option value="3">3 ★</option><option value="2">2 ★</option><option value="1">1 ★</option></select></label></div>
 <div class="destToolbar"><input id="hotelGuideSearch" type="search" placeholder="Название гостиницы, страна или курорт…" aria-label="Поиск по справочнику отелей"><span class="micro" id="hotelGuideStatus" role="status" aria-live="polite">Загружаем справочные данные об отелях…</span></div>
 <div class="destinationGrid" id="hotelGuideCards" style="margin-top:20px"></div>
 <button class="loadMore" id="hotelGuideMore" type="button" hidden>Показать все отели</button>
@@ -479,14 +480,19 @@ setInterval(loadOffers,60000);
 async function loadHotelReference(){
  const out=$("hotelGuideCards"),input=$("hotelGuideSearch"),more=$("hotelGuideMore");
  let hotels=[],countries=[],visible=0,view=[];
- const normalized=s=>(typeof s==="string"?s:"").trim().toLocaleLowerCase("ru");
+ const countrySelect=$("directoryCountry"),resortSelect=$("directoryResort"),starSelect=$("directoryStars");
+ function fill(select,values,placeholder){
+   const previous=select.value;select.replaceChildren(new Option(placeholder,""));
+   for(const value of [...new Set(values.filter(v=>typeof v==="string"&&v.trim()))].sort((a,b)=>a.localeCompare(b,"ru")))select.add(new Option(value,value));
+   if([...select.options].some(o=>o.value===previous))select.value=previous;
+ }
+ function facets(){
+   fill(countrySelect,hotels.map(h=>h.country),"Все страны");
+   fill(resortSelect,hotels.filter(h=>!countrySelect.value||h.country===countrySelect.value).map(h=>h.resort),"Все курорты");
+ }
  function render(rebuild=true){
-  const q=normalized(input.value), country=normalized($("destination").value),
-        hotel=normalized($("hotelSearch").value);
   if(rebuild){
-   view=hotels.filter(h=>(!country||normalized(h.country)===country)
-      &&(!hotel||normalized(h.name).includes(hotel))
-      &&(!q||normalized([h.country,h.name,h.resort,h.stars].join(" ")).includes(q)));
+   view=window.JamaicaCommercial.hotelFilter(hotels,{country:countrySelect.value,resort:resortSelect.value,star:starSelect.value,query:input.value});
    visible=0;out.replaceChildren();
   }
   const batch=view.slice(visible,visible+48),frag=document.createDocumentFragment();
@@ -496,9 +502,13 @@ async function loadHotelReference(){
    c.append(el("h3","",item.name));
    c.append(el("p","",(item.resort?item.resort+" · ":"")+item.country
       +(item.stars?" · "+item.stars:"")+" · справочные сведения"));
-   const link=el("a","askCountry","Подробнее об отеле: фото и отзывы →");
-   link.href="hotel.html?id="+encodeURIComponent(item.id);
-   c.append(link);frag.append(c);
+   if(/^\d{7,20}$/.test(String(item.id||""))){
+    const link=el("a","askCountry","Подробнее об отеле →");
+    link.href="hotel.html?id="+encodeURIComponent(item.id);c.append(link);
+   }
+   const find=el("button","btn btnTeal","Найти туры в этот отель");find.type="button";
+   find.addEventListener("click",()=>{resetCatalogRestrictions(item.country);$("hotelSearch").value=item.name;form.requestSubmit();});
+   c.append(find);frag.append(c);
   }
   out.append(frag);visible+=batch.length;
   if(!view.length)out.append(el("div","empty","По этим условиям отели в справочнике не найдены. Снимите фильтр страны или название отеля."));
@@ -506,7 +516,9 @@ async function loadHotelReference(){
   $("hotelGuideStatus").textContent="Справочник обновлён; цены, наличие и даты требуют отдельного подтверждения.";
   more.hidden=visible>=view.length;
  }
- window.jamaicaUpdateHotels=()=>render(true);
+ countrySelect.addEventListener("change",()=>{resortSelect.value="";facets();render(true);});
+ resortSelect.addEventListener("change",()=>render(true));starSelect.addEventListener("change",()=>render(true));
+ window.jamaicaUpdateHotels=()=>{}; // directory independent of tour search
  try{
   const response=await fetch("./destination-directory.json",{cache:"no-store"});
   if(!response.ok)throw Error("DIRECTORY_HTTP_"+response.status);
@@ -522,7 +534,7 @@ async function loadHotelReference(){
   if(!hotels.length)throw Error("HOTELS_EMPTY");
   input.addEventListener("input",()=>render(true));
   more.addEventListener("click",()=>render(false));
-  render(true);
+  facets();render(true);
  }catch(err){
   $("hotelGuideCount").textContent="Каталог обновляется";
   $("hotelGuideStatus").textContent="Не удалось загрузить расширенный справочник. Покажем ранее сохранённые варианты.";
@@ -534,7 +546,7 @@ async function loadHotelReference(){
    hotels=guide.hotels.map(h=>({id:h.id,name:h.hotel,country:h.country,resort:h.region,stars:""}));
    input.addEventListener("input",()=>render(true));
    more.addEventListener("click",()=>render(false));
-   render(true);
+   facets();render(true);
   }catch(fallbackError){
    $("hotelGuideStatus").textContent="Справочник гостиниц временно недоступен.";
   }
