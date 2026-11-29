@@ -1178,10 +1178,14 @@ $("historicalHotels").addEventListener("toggle",()=>{
  if($("historicalHotels").open){renderHistoricalHotels(true);void loadHistoricalHotels();}
 });
 $("historicalHotelsMore").addEventListener("click",()=>{historicalHotelLimit+=24;renderHistoricalHotels();});
+let commercialShelfSignature=null;
 function renderCommercialShelves(rows,city,partyTwo,moment){
- const root=$("commercialShelves");root.replaceChildren();
+ const root=$("commercialShelves");
+ const selected=partyTwo?window.JamaicaCommercial.shelves(rows,city,referencePrice,moment):{near:[],value:[],long:[]};
+ const signature=JSON.stringify([city,partyTwo,...Object.values(selected).map(list=>list.map(({row,amount})=>[row.id,row.depart_date,row.nights,amount]))]);
+ if(signature===commercialShelfSignature)return;
+ commercialShelfSignature=signature;root.replaceChildren();
  if(!partyTwo)return;
- const selected=window.JamaicaCommercial.shelves(rows,city,referencePrice,moment);
  for(const [name,title,description] of [["near","Ближайшие вылеты","Поездки в ближайшие 7 дней"],["value","Выгодные варианты","Низкие проверенные цены по разным странам"],["long","Длительный отдых","Поездки от 10 ночей"]]){
   if(!selected[name].length)continue;
   const section=el("section","commercialShelf"),rail=el("div","commercialRail");
