@@ -1273,7 +1273,7 @@ function renderTourPreviews(reset=true){
  $("budgetNotice").textContent=budgetMessage;
  $("budgetNotice").hidden=!budgetMessage;
  const sortMode=$("previewSort").value;
- const calendarRows=verifiedRows().filter(x=>
+ let list=verifiedRows().filter(x=>
    (!origin||x.origin.toLocaleLowerCase("ru")===origin)&&
    (!country||x.country.toLocaleLowerCase("ru")===country)&&
    (!nights.length||nights.includes(x.nights))&&
@@ -1283,8 +1283,8 @@ function renderTourPreviews(reset=true){
                 referencePrice(x)<=budget*2))
  );
  const favoriteOnly=$("favoritesOnly").checked;
- const calendarScope=favoriteOnly?calendarRows.filter(x=>favoriteIds.has(x.id)):calendarRows;
- let list=calendarScope.filter(x=>(!date||x.depart_date>=date)&&(!dateTo||x.depart_date<=dateTo));
+ const calendarScope=favoriteOnly?list.filter(x=>favoriteIds.has(x.id)):list;
+ list=calendarScope.filter(x=>(!date||x.depart_date>=date)&&(!dateTo||x.depart_date<=dateTo));
  if(partyTwoAdults&&sortMode!=="date"){
    list.sort(previewPriceCompare);
  }else{
