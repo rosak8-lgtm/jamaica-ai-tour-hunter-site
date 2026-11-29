@@ -11,7 +11,7 @@
 nav{background:var(--purple);padding:18px}nav a{color:#fff;text-decoration:none;font-weight:800}
 main{max-width:850px;margin:38px auto 70px;padding:0 16px}h1{font-size:clamp(30px,5vw,44px)}
 section{background:white;border:1px solid var(--line);border-radius:20px;padding:23px;margin:20px 0}
-label{display:block;margin:12px 0}button{font:700 16px system-ui;padding:14px 20px;background:var(--teal);color:white;border:0;border-radius:12px;cursor:pointer}
+label[hidden]{display:none}label{display:block;margin:12px 0}button{font:700 16px system-ui;padding:14px 20px;background:var(--teal);color:white;border:0;border-radius:12px;cursor:pointer}
 button:disabled{opacity:.5;cursor:not-allowed}.hide{display:none!important}
 .note{background:#fff5d7;border:1px solid #ecd69f;padding:15px;border-radius:13px}
 .price{font-size:30px;font-weight:900;color:var(--purple)}.sub{color:#756b7c}
@@ -19,11 +19,17 @@ button:disabled{opacity:.5;cursor:not-allowed}.hide{display:none!important}
 <link rel="stylesheet" href="./assets/jamaica-app-pages.css"></head>
 <body class="jamaicaAppPage"><nav><a href="./"><picture><source srcset="./assets/jamaica-parrot-logo-v2.avif" type="image/avif"><img src="./assets/jamaica-parrot-mark.svg" alt="" aria-hidden="true" width="34" height="34" style="width:34px;height:34px;object-fit:contain;vertical-align:middle;margin-right:8px"></picture>JAMAICA · Выбрать другой тур</a></nav><main>
 <h1>Проверка стоимости путешествия</h1>
-<p class="sub">Перед оформлением договора сервер повторно рассчитывает выбранный тур для вашего состава туристов. Стоимость на момент проверки не является окончательной ценой покупки.</p>
+<p class="sub">Здесь можно сверить цену в каталоге JAMAICA. Для оформления потребуется отдельный расчёт на ваш состав туристов и подтверждение мест.</p>
 <section><h2 id="hotelTitle">Загрузка выбранного тура…</h2>
 <div id="tripSummary"></div>
+<div id="catalogPricePanel" hidden>
+<h3>Цена в каталоге JAMAICA</h3>
+<div class="price" id="catalogPrice"></div>
+<p class="sub" id="catalogPriceStatus" role="status" aria-live="polite"></p>
+<button type="button" id="refreshCatalogPrice">Сверить с каталогом</button>
+</div>
 <p class="note" id="quoteNotice" role="status">Заявка ещё не создана. Оплата не начата.</p>
-<label><input type="checkbox" id="onRequestAccept"> Согласен на отель со статусом «под запрос» — окончательное подтверждение гостиницы может потребовать времени, а при отказе применяется предусмотренный договором возврат</label>
+<label id="onRequestTerms" hidden><input type="checkbox" id="onRequestAccept"> Согласен на отель со статусом «под запрос» — окончательное подтверждение гостиницы может потребовать времени, а при отказе применяется предусмотренный договором возврат</label>
 <button type="button" id="checkQuote" disabled>Проверить цену, рейсы и гостиницу</button>
 <div id="saveSelectionPanel" class="hide">
 <h2>Сохранить выбранный вариант</h2>
@@ -66,6 +72,47 @@ function ruNoun(n,one,few,many){
 }
 function partyLabel(){return Travelers.label(rooms);}
 let selected=null,config=null,quoteResult=null,auth="";
+let catalogPriceExpiry=null,catalogPriceUntil=0;
+const catalogButton=$("refreshCatalogPrice");
+function renderCatalogPrice(row,proofs){
+ clearTimeout(catalogPriceExpiry);
+ catalogPriceUntil=0;
+ $("catalogPrice").textContent="";
+ const status=$("catalogPriceStatus");
+ const amount=supportedParty&&row?.id===id?window.JamaicaPublicVisualPolicy.observedPrice(row,proofs):null;
+ if(amount==null){
+  status.textContent="Свежая цена для этого варианта пока не подтверждена в каталоге.";
+  return;
+ }
+ const checked=new Date(row.price_observed_at_utc);
+ $("catalogPrice").textContent=new Intl.NumberFormat("ru-RU").format(amount)+" ₽ за 2 взрослых";
+ const when=checked.toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"short"});
+ status.textContent="Проверено "+when+" по вашему местному времени. Итоговая стоимость и места уточняются перед оформлением.";
+ catalogPriceUntil=checked.getTime()+window.JamaicaVisualSelection.TTL+1;
+ catalogPriceExpiry=setTimeout(()=>renderCatalogPrice(null,null),Math.max(0,catalogPriceUntil-Date.now()));
+}
+document.addEventListener("visibilitychange",()=>{
+ if(!document.hidden&&catalogPriceUntil&&Date.now()>=catalogPriceUntil)renderCatalogPrice(null,null);
+});
+async function loadPreviewFeed(){
+ const response=await fetch("./tour-previews.json",{cache:"no-store",signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw Error("FEED_UNAVAILABLE");
+ const feed=await response.json();
+ return window.JamaicaCatalog.findPreview(feed,id);
+}
+catalogButton.addEventListener("click",async()=>{
+ if(catalogButton.disabled||!supportedParty)return;
+ if(!selected){await init();return;}
+ catalogButton.disabled=true;
+ renderCatalogPrice(null,null);
+ $("catalogPriceStatus").textContent="Сверяем выбранный тур с каталогом…";
+ try{
+  const [row,proofs]=await Promise.all([loadPreviewFeed(),window.JamaicaPublicVisualPolicy.load()]);
+  renderCatalogPrice(row,proofs);
+ }catch{
+  $("catalogPriceStatus").textContent="Каталог не загрузился. Попробуйте ещё раз.";
+ }finally{catalogButton.disabled=false;}
+});
 function notice(s){$("quoteNotice").textContent=s;}
 function cfgPriceReady(c){
  try{
@@ -87,27 +134,30 @@ function cfgReady(c){
 }
 async function init(){
  if(!/^p_[a-f0-9]{24}$/.test(id)||!rooms){
+  $("hotelTitle").textContent="Проверьте параметры поездки";
   notice("Выберите действующий тур и корректный состав туристов.");return;
  }
  try{
+  catalogButton.disabled=true;
+  $("catalogPricePanel").hidden=!supportedParty;
+  if(supportedParty)renderCatalogPrice(null,null);
   const proofs=await window.JamaicaPublicVisualPolicy.load();
   if(!proofs.has(id)){
+   $("hotelTitle").textContent="Проверка выбранного тура";
    notice("Для этого тура нет свежего подтверждения. Вернитесь к поиску.");
    return;
   }
-  const [p,c]=await Promise.all([
-    fetch("./tour-previews.json",{cache:"no-store"}),
-    fetch("./checkout-config.json",{cache:"no-store"})]);
-  if(!p.ok||!c.ok)throw Error("FEED_UNAVAILABLE");
-  const feed=await p.json();config=await c.json();
-  if(feed.schema!=="jamaica.tour-previews.v1"||feed.bookable!==false||
-     !Array.isArray(feed.previews))throw Error("UNVERIFIED_FEED");
-  const found=await window.JamaicaCatalog.findPreview(feed,id);
+  const configRequest=fetch("./checkout-config.json",{cache:"no-store",signal:AbortSignal.timeout(8000)})
+   .then(response=>response.ok?response.json():null).catch(()=>null);
+  const found=await loadPreviewFeed();
   // Read-only details must remain visible even when a dated preview has
   // become too old; never permit a quote or purchase for that record.
   selected=found&&found.bookable===false&&found.quote_verified===false&&
     found.availability_verified===false?found:null;
-  if(!selected||!window.JamaicaPublicVisualPolicy.eligible(selected,proofs))throw Error("PREVIEW_NOT_VISUALLY_VERIFIED");
+  if(!selected||!window.JamaicaPublicVisualPolicy.eligible(selected,proofs)){
+   selected=null;throw Error("PREVIEW_NOT_VISUALLY_VERIFIED");
+  }
+  if(supportedParty)renderCatalogPrice(selected,proofs);
   $("hotelTitle").textContent=selected.country+" · "+selected.hotel;
   $("tripSummary").textContent=selected.origin+" · "+selected.depart_date+
       " · "+selected.nights+" ночей · "+selected.room+
@@ -124,13 +174,14 @@ async function init(){
    "Стоимость и места не подтверждены для оформления. Заявка не отправлена, бронь не создана."
   ].join("\n");
   $("saveSelectionPanel").classList.remove("hide");
-  auth=sessionStorage.getItem("jamaica_auth_token")||"";
+  config=await configRequest;
+  try{auth=sessionStorage.getItem("jamaica_auth_token")||"";}catch{auth="";}
   const canBook=supportedParty&&cfgReady(config);
   const canPrice=cfgPriceReady(config);
   if(!canBook&&!canPrice){
     notice("Состав туристов сохранён: "+Travelers.description(rooms)+
-      ". Точную цену всех выбранных номеров и возрастов можно получить только после подключения защищённого сервиса расчёта. "+
-      "Справочную цену за двух взрослых к другому составу не применяем. Оплата и бронирование недоступны.");
+      (supportedParty?". Окончательный расчёт и бронирование сейчас недоступны.":
+       ". Для этих номеров и возрастов требуется индивидуальный расчёт. Бронирование сейчас недоступно."));
     return;
   }
   if(auth.length<32){
@@ -140,13 +191,17 @@ async function init(){
   }
   $("checkQuote").disabled=false;
   if(canBook){
+    $("onRequestTerms").hidden=false;
     notice("Можно запросить окончательный расчёт № 1. Это ещё не бронирование.");
   }else{
     $("checkQuote").textContent="Проверить стоимость всего состава";
     notice("Для "+partyLabel()+" доступен запрос предварительной цены через защищённый сервер. "+
       "Эта проверка не подтверждает свободные места и не создаёт бронь.");
   }
- }catch(e){notice("Не удалось получить актуальные сведения о выбранной поездке. Выберите другой вариант.");}
+ }catch(e){
+  $("hotelTitle").textContent="Проверка выбранного тура";
+  notice("Не удалось получить актуальные сведения о выбранной поездке. Выберите другой вариант.");
+ }finally{catalogButton.disabled=false;}
 }
 $("copySelection").addEventListener("click",async()=>{
  const field=$("selectionText");

@@ -25,6 +25,7 @@ function element(){
 function setup(rooms,config,priceReply,proofOK=true){
  const els=Object.fromEntries([
   "quoteNotice","hotelTitle","tripSummary","checkQuote","quoteResult",
+  "catalogPricePanel","catalogPrice","catalogPriceStatus","refreshCatalogPrice","onRequestTerms",
   "quotedPrice","quotedTerms","contractButton","onRequestAccept",
   "priceOnlyResult","priceOnlyValue","priceOnlyTerms",
   "saveSelectionPanel","selectionText","copySelection","selectionCopyStatus",
@@ -38,7 +39,9 @@ function setup(rooms,config,priceReply,proofOK=true){
   label:()=>rooms.length+" номеров",
   description:()=>rooms.map(r=>r.adults+"+"+r.child_ages.join(",")).join("|"),
  };
- const preview={id:previewId,bookable:false,quote_verified:false,
+ const observed=new Date().toISOString();
+ const preview={status:"REFERENCE_PRICE_LIST_ONLY",flight_verified:false,price_observed_at_utc:observed,
+  price_reference_rub:100707,price_reference_party:"TWO_ADULTS",price_source:"BG_EXACT_SELECTED_GREEN_BROWSER",id:previewId,bookable:false,quote_verified:false,
   availability_verified:false,hotel:"TEST HOTEL",country:"Вьетнам",
   origin:"Иркутск",room:"STANDARD",nights:7,depart_date:depart};
  async function fetchMock(url,opts){
@@ -52,17 +55,18 @@ function setup(rooms,config,priceReply,proofOK=true){
  }
  const location={search:"?preview="+previewId,assign:()=>{throw Error("Checkout not allowed");}};
  const proofMap=proofOK?new Map([[previewId,{
-   preview_id:previewId,route_best_price_seen:true,both_green_planes_seen:true
+   preview_id:previewId,observed_at_utc:observed,bookable:false,quote_verified:false,route_best_price_seen:true,both_green_planes_seen:true
  }]]):new Map();
+ const timers=new Map(),docListeners={};
  const ctx={window:{JamaicaTravelers:T,JamaicaCatalog:{findPreview:async()=>preview},
-   JamaicaPublicVisualPolicy:{
-     load:async()=>proofMap,
-     eligible:(p,proofs)=>p?.id===previewId&&proofs?.has(previewId)===true
-   }},
-  document:{getElementById:id=>els[id]},location,URL,URLSearchParams,
+   JamaicaVisualSelection:{TTL:900000}},
+  document:{getElementById:id=>els[id],addEventListener:(k,fn)=>{docListeners[k]=fn;}},location,URL,URLSearchParams,AbortSignal,
+  clearTimeout:key=>timers.delete(key),setTimeout:(fn,delay)=>{const key=Symbol();timers.set(key,{fn,delay});return key;},
   sessionStorage:{getItem:()=>("x".repeat(48))},navigator:{clipboard:{writeText:async text=>copied.push(text)}},fetch:fetchMock,Intl};
+ vm.runInNewContext(fs.readFileSync("scripts/public-visual-policy.js","utf8"),ctx);
+ ctx.window.JamaicaPublicVisualPolicy={...ctx.window.JamaicaPublicVisualPolicy,load:async()=>proofMap};
  vm.runInNewContext(inline,ctx,{filename:"quote.html"});
- return {els,requests,copied};
+ return {els,requests,copied,preview,proofMap,timers};
 }
 const config={schema:"jamaica.checkout-config.v1",price_checks_enabled:true,
  private_price_api_enabled:true,auth_api_enabled:true,
@@ -173,3 +177,35 @@ console.log("JAMAICA private-only all-party price quote page: PASS");
  assert.equal(invalid.els.saveSelectionPanel.classList.contains("hide"),true);
 }
 console.log("JAMAICA_NO_SEND_SELECTION_COPY_PASS");
+
+{
+ const v=setup([{adults:2,child_ages:[]}],{},null);
+ await tick();
+ assert.match(v.els.catalogPrice.textContent,/100.707 ₽ за 2 взрослых/u);
+ assert.equal(v.els.checkQuote.disabled,true);
+ assert.equal(v.timers.size,1);
+ const changed=new Date(Date.now()-1000).toISOString();
+ v.preview.price_reference_rub=110000;
+ v.preview.price_observed_at_utc=changed;
+ await v.els.refreshCatalogPrice.listeners.click();
+ assert.equal(v.els.catalogPrice.textContent,"");
+ v.proofMap.get(previewId).observed_at_utc=changed;
+ await v.els.refreshCatalogPrice.listeners.click();
+ assert.match(v.els.catalogPrice.textContent,/110.000 ₽ за 2 взрослых/u);
+ [...v.timers.values()][0].fn();
+ assert.equal(v.els.catalogPrice.textContent,"");
+ v.proofMap.delete(previewId);
+ await v.els.refreshCatalogPrice.listeners.click();
+ assert.equal(v.els.catalogPrice.textContent,"");
+ assert.equal(v.els.checkQuote.disabled,true);
+ assert.ok(v.requests.every(({url,opts})=>url.startsWith("./")&&!opts.method));
+}
+{
+ const family=setup(rooms,{},null);
+ await tick();
+ assert.equal(family.els.catalogPricePanel.hidden,true);
+ assert.equal(family.els.catalogPrice.textContent,"");
+ await family.els.refreshCatalogPrice.listeners.click();
+ assert.equal(family.requests.length,2);
+}
+console.log("JAMAICA exact catalog price, refresh, expiry and party isolation: PASS");
