@@ -62,7 +62,9 @@ for(const p of ["index.html","preview.html","hotel.html","quote.html"]){
  assert.ok(pages[p].includes("scripts/public-visual-policy.js"),p+" must load gate");
  assert.ok(pages[p].includes("JamaicaPublicVisualPolicy."),p+" must use gate");
 }
-assert.ok(pages["index.html"].includes('let list=verifiedRows().filter(x=>'),
+assert.ok(pages["index.html"].includes('const calendarRows=verifiedRows().filter(x=>')&&
+ pages["index.html"].includes('const calendarScope=favoriteOnly?calendarRows.filter(x=>favoriteIds.has(x.id)):calendarRows;')&&
+ pages["index.html"].includes('let list=calendarScope.filter(x=>(!date||x.depart_date>=date)&&(!dateTo||x.depart_date<=dateTo));'),
  "Main results must ALWAYS enforce, not optionally select, proof");
 assert.ok(pages["index.html"].includes('checked disabled aria-label="Обязательное условие'),
  "Visual proof checkbox must not be uncheckable to reveal prohibited cards");
