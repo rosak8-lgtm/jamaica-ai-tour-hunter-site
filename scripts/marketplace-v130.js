@@ -1,0 +1,36 @@
+/* JAMAICA V130: summarize only rows accepted by the existing publication gate.
+ * No synthetic prices, availability, discounts, or cross-party extrapolation. */
+(function(root){
+"use strict";
+const DAY=86400000;
+function summary(rows,origin,priceOf,now=Date.now()){
+ if(!Array.isArray(rows)||typeof priceOf!=="function"||!Number.isFinite(now))return [];
+ const groups=new Map(),seen=new Set();
+ const city=String(origin||"").trim().toLocaleLowerCase("ru");
+ const today=new Date(now).toISOString().slice(0,10);
+ const end=new Date(now+7*DAY).toISOString().slice(0,10);
+ for(const r of rows){
+  if(!r||typeof r.origin!=="string"||r.origin.trim().toLocaleLowerCase("ru")!==city||
+     typeof r.country!=="string"||!r.country.trim()||typeof r.id!=="string"||seen.has(r.id)||
+     !/^\d{4}-\d{2}-\d{2}$/.test(r.depart_date||"")||r.depart_date<today||
+     !Number.isInteger(r.nights)||r.nights<3||r.nights>180)continue;
+  seen.add(r.id);
+  let g=groups.get(r.country);
+  if(!g){g={country:r.country,count:0,dates:new Set(),nights:new Set(),minPrice:null,nearCount:0,nearMin:null};groups.set(r.country,g);}
+  g.count++;g.dates.add(r.depart_date);g.nights.add(r.nights);
+  const p=priceOf(r),valid=Number.isSafeInteger(p)&&p>0;
+  if(valid&&(g.minPrice===null||p<g.minPrice))g.minPrice=p;
+  if(r.depart_date<=end){g.nearCount++;if(valid&&(g.nearMin===null||p<g.nearMin))g.nearMin=p;}
+ }
+ return [...groups.values()].map(g=>({...g,dates:[...g.dates].sort(),nights:[...g.nights].sort((a,b)=>a-b)}))
+  .sort((a,b)=>(a.minPrice??Infinity)-(b.minPrice??Infinity)||b.count-a.count||a.country.localeCompare(b.country,"ru"));
+}
+function needsPairRetry(rows,proofs){
+ if(!Array.isArray(rows)||!proofs||typeof proofs.get!=="function")return false;
+ // No evidence for an ordinary source row is expected, not a CDN race.
+ return rows.some(r=>r&&r.status==="REFERENCE_PRICE_LIST_ONLY"&&
+    r.price_source==="BG_EXACT_SELECTED_GREEN_BROWSER"&&proofs.has(r.id)&&
+    r.price_observed_at_utc!==proofs.get(r.id)?.observed_at_utc);
+}
+root.JamaicaMarketplace=Object.freeze({summary,needsPairRetry});
+})(typeof window!=="undefined"?window:globalThis);
