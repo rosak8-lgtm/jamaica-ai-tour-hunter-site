@@ -23,6 +23,28 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 def ensure(cond,message):
     if not cond:raise AssertionError(message)
 
+def check_duration_picker(page, picker, choices, done):
+    """Test actual click target geometry, not just Playwright's visibility flag."""
+    page.locator(picker+" summary").click()
+    for value in ("5","9","180"):
+        control=page.locator(choices+' input[value="'+value+'"]')
+        control.scroll_into_view_if_needed()
+        ensure(control.evaluate("""e=>{
+          const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+          const t=document.elementFromPoint(x,y);
+          return r.width>0&&r.height>0&&(t===e||e.parentElement.contains(t));
+        }"""),"DURATION_MENU_CLIPPED_"+picker+"_"+value)
+        control.check()
+    button=page.locator(done)
+    button.scroll_into_view_if_needed()
+    ensure(button.evaluate("""e=>{
+      const r=e.getBoundingClientRect();
+      return e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    }"""),"DURATION_DONE_CLIPPED_"+picker)
+    button.click()
+    ensure(page.locator(choices+" input:checked").count()==3,"DURATION_MULTI_SELECT_LOST")
+    ensure(page.locator(picker).get_attribute("open") is None,"DURATION_DONE_NOT_CLOSED")
+
 def main():
     try:
         from playwright.sync_api import sync_playwright
@@ -119,6 +141,28 @@ def main():
                     ensure(page.locator("#checkQuote").is_disabled(),
                            "DIRECT_PRICE_QUERY_BYPASSED_VISUAL_GATE")
                 print("STRICT_PUBLIC_ZERO_CARDS_WITHOUT_BOT_PROOFS=PASS")
+                # Independent regression: menu must remain clickable even when
+                # catalogue is empty, on desktop, tablet and small mobile.
+                for width in (1366,900,390,320):
+                    picker_page=browser.new_page(viewport={"width":width,"height":768})
+                    try:
+                        picker_page.route("**/departure-geo-config.json",lambda route:route.fulfill(
+                            status=200,content_type="application/json",body='{"schema":"jamaica.departure-geo-config.v1","enabled":false,"endpoint":""}'))
+                        picker_page.route("**/tour-visual-evidence.json",lambda route:route.fulfill(
+                            status=200,content_type="application/json",body=json.dumps(empty_proofs)))
+                        picker_page.goto(base,wait_until="domcontentloaded")
+                        check_duration_picker(picker_page,"#nightPicker","#nightChoices","#nightsDone")
+                        picker_page.locator("#nightPicker summary").click()
+                        picker_page.locator("#nightsClear").click()
+                        picker_page.locator("#nightsDone").click()
+                        if picker_page.locator("#filtersDisclosure").get_attribute("open") is None:
+                            picker_page.locator("#filtersDisclosure summary").first.click()
+                        check_duration_picker(picker_page,"#filterNightPicker","#filterNightChoices","#filterNightsDone")
+                        ensure(picker_page.locator("#nightChoices input:checked").count()==3,
+                               "DURATION_SIDEBAR_SYNC_LOST")
+                        print("V135_DURATION_GEOMETRY_PASS viewport="+str(width),flush=True)
+                    finally:
+                        picker_page.close()
                 # Independent local-only history fixture: no live proof, no offers.
                 historical=browser.new_page(viewport={"width":390,"height":844})
                 try:
