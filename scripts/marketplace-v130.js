@@ -25,12 +25,19 @@ function summary(rows,origin,priceOf,now=Date.now()){
  return [...groups.values()].map(g=>({...g,dates:[...g.dates].sort(),nights:[...g.nights].sort((a,b)=>a-b)}))
   .sort((a,b)=>(a.minPrice??Infinity)-(b.minPrice??Infinity)||b.count-a.count||a.country.localeCompare(b.country,"ru"));
 }
-function needsPairRetry(rows,proofs){
- if(!Array.isArray(rows)||!proofs||typeof proofs.get!=="function")return false;
- // No evidence for an ordinary source row is expected, not a CDN race.
- return rows.some(r=>r&&r.status==="REFERENCE_PRICE_LIST_ONLY"&&
-    r.price_source==="BG_EXACT_SELECTED_GREEN_BROWSER"&&proofs.has(r.id)&&
-    r.price_observed_at_utc!==proofs.get(r.id)?.observed_at_utc);
+function needsPairRetry(rows,proofs,now=Date.now()){
+ if(!Array.isArray(rows)||!proofs||typeof proofs.get!=="function"||!Number.isFinite(now))return false;
+ const candidates=rows.filter(r=>r&&r.status==="REFERENCE_PRICE_LIST_ONLY");
+ // A wholly empty sidecar may be a transient publication race. The caller
+ // limits the recovery to two retries of public files, never supplier calls.
+ if(!proofs.size)return candidates.length>0;
+ return candidates.some(r=>{
+  if(r.price_source!=="BG_EXACT_SELECTED_GREEN_BROWSER")return false;
+  const receipt=proofs.get(r.id);
+  if(receipt)return r.price_observed_at_utc!==receipt.observed_at_utc;
+  const age=now-Date.parse(r.price_observed_at_utc||"");
+  return Number.isFinite(age)&&age>=-60000&&age<=900000;
+ });
 }
 root.JamaicaMarketplace=Object.freeze({summary,needsPairRetry});
 })(typeof window!=="undefined"?window:globalThis);
