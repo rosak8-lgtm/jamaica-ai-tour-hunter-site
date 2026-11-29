@@ -23,6 +23,10 @@ function body(id,rooms,kind,value,consent,c,requestId){
 function receipt(r){
  return !!r&&r.status==="INQUIRY_RECEIVED"&&/^j_[a-f0-9]{32}$/.test(r.ticket||"")&&r.booked===false&&r.payment_required===false;
 }
+function receiptMessage(r){
+ if(!receipt(r))throw Error("UNCONFIRMED");
+ return "Заявка принята. Номер обращения: "+r.ticket+". Сохраните его для связи с менеджером. Это не бронь и не оплата.";
+}
 function node(tag,label,parent){const e=document.createElement(tag);e.textContent=label||"";parent.append(e);return e;}
 async function mount(container,{getSelection,rooms,isCurrent}){
  if(!container||container.dataset.inquiryMounted)return;
@@ -47,7 +51,11 @@ async function mount(container,{getSelection,rooms,isCurrent}){
  const submit=node("button","Отправить заявку на расчёт",form);submit.type="submit";submit.className="btn";
  const status=node("p","",form);status.setAttribute("role","status");status.setAttribute("aria-live","polite");
  let pending=null,busy=false,done=false;
- const update=()=>{const row=getSelection();container.hidden=!row||!isCurrent(row);submit.disabled=busy||done||container.hidden;};
+ const update=()=>{const row=getSelection(),current=!!row&&isCurrent(row);
+  container.hidden=!current&&!busy&&!done;
+  submit.disabled=busy||done||!current;
+  if(done){kindLabel.hidden=true;contactLabel.hidden=true;consentLabel.hidden=true;submit.hidden=true;}
+ };
  update();
  setInterval(update,1000);
  form.addEventListener("submit",async event=>{
@@ -64,12 +72,13 @@ async function mount(container,{getSelection,rooms,isCurrent}){
    const response=await fetch(c.endpoint,{method:"POST",credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000),headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
    if(response.status===409){status.textContent="Вариант изменился или запрос конфликтует. Обновите поиск.";pending=null;return;}
    if(response.status===429){status.textContent="Слишком много запросов. Повторите позднее.";return;}
-   if(response.status!==202||!receipt(await response.json()))throw Error("UNCONFIRMED");
+   if(response.status!==202)throw Error("UNCONFIRMED");
+   const message=receiptMessage(await response.json());
    done=true;pending=null;contact.value="";consent.checked=false;
-   status.textContent="Заявка принята. Номер обращения сохранён сервером. Это не бронь и не оплата.";
+   status.textContent=message;
   }catch{status.textContent="Получение заявки не подтверждено. Повторите отправку с тем же контактом.";}
   finally{busy=false;update();}
  });
 }
-root.JamaicaCustomerInquiry=Object.freeze({ready,body,receipt,mount});
+root.JamaicaCustomerInquiry=Object.freeze({ready,body,receipt,receiptMessage,mount});
 })(globalThis);
