@@ -18,6 +18,8 @@ assert.equal(p.parse({...feed,routes:[{...r,dates:[{date:'2026-02-30',nights:[7]
 assert.equal(p.parse({...feed,routes:[{...r,observed_at_utc:'2026-11-29T08:53:24Z'}]},now).length,0);
 const page=fs.readFileSync('index.html','utf8');
 assert.ok(page.includes('void loadSourceCalendarV144();'));
-assert.ok(page.includes('window.JamaicaSourceCalendar.forOrigin(sourceCalendarPayloadV144,origin)'));
+assert.ok(page.includes('window.JamaicaSourceCalendar?.forOrigin(sourceCalendarPayloadV144,origin)'));
 assert.ok(page.includes('Это не найденные туры, не цены и не подтверждение мест.'));
+assert.ok(page.includes('selected.dates.filter(d=>d.date.startsWith(sourceCalendarMonthV144+"-"))'));
+assert.ok(page.includes('if(!window.JamaicaSourceCalendar||sourceCalendarLoadingV144'));
 console.log('V144_SOURCE_CALENDAR_UI_PASS');
