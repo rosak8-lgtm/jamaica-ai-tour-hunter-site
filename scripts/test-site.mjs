@@ -570,8 +570,16 @@ assert.ok(page.includes('fullCountryNames.length'));
 assert.ok(page.includes('Пока нет свежих вариантов по выбранным параметрам')&&page.includes('Показываем только актуальные проверенные варианты'),'Empty-state must never substitute source-only tours for absent strict bot proof');
 assert.ok(page.includes('data.countries_status'));
 assert.ok(page.includes('if(document.visibilityState==="visible"){')&&
- page.includes('await loadVisualProofs(false);')&&page.includes('await loadTourPreviews();')&&page.includes('catalogRefreshInFlight'),
+ page.includes('const proofReady=loadVisualProofs(false);')&&
+ page.includes('await Promise.all([proofReady,loadTourPreviews(proofReady)]);')&&
+ page.includes('catalogRefreshInFlight'),
  'The visible browser refreshes source-backed catalog and bot visual evidence together');
+const v134Loader=page.slice(page.indexOf('async function loadTourPreviews('),page.indexOf('function requestFreshSearchCatalog('));
+assert.ok(v134Loader.indexOf('await proofReady;')>=0&&
+ v134Loader.indexOf('await proofReady;')<v134Loader.indexOf('previewRecords='),
+ 'Do not install a new catalogue before the corresponding evidence request settles');
+assert.ok(page.includes('await Promise.all([retryProofReady,loadTourPreviews(retryProofReady)]);'),
+ 'Retry the catalogue and evidence together');
 assert.ok(page.includes('5*60*1000'));
 assert.ok(page.includes('price_reference_party'));
 assert.ok(page.includes('previewPriceFresh'));
