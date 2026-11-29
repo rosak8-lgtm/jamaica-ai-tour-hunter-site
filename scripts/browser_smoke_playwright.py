@@ -33,7 +33,7 @@ def check_duration_picker(page, picker, choices, done):
           const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
           const t=document.elementFromPoint(x,y);
           return r.width>0&&r.height>0&&(t===e||e.parentElement.contains(t));
-        }""),"DURATION_MENU_CLIPPED_"+picker+"_"+value)
+        }"""),"DURATION_MENU_CLIPPED_"+picker+"_"+value)
         control.check()
     button=page.locator(done)
     button.scroll_into_view_if_needed()
