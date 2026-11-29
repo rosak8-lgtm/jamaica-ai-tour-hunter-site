@@ -1,0 +1,33 @@
+import fs from "node:fs";
+import {webcrypto} from "node:crypto";
+const src=fs.readFileSync("scripts/customer-inquiry.js","utf8");
+const run=(w,document,fetch,setInterval)=>new Function("globalThis","document","fetch","setInterval","URL","AbortSignal","crypto",src)(w,document,fetch,setInterval,URL,AbortSignal,webcrypto);
+const config={schema:"jamaica.inquiry-config.v1",enabled:true,privacy_approved:true,endpoint:"https://example.test/v1/customer-inquiries",controller_name:"Test agency",privacy_url:"https://example.test/privacy",policy_version:"v1"};
+const ticket="j_"+"a".repeat(32),id="p_"+"b".repeat(24),good={status:"INQUIRY_RECEIVED",ticket,booked:false,payment_required:false};
+function fixture(mode){
+ const nodes=[],timers=[],posts=[];
+ const el=tag=>{const e={tag,children:[],dataset:{},value:"",events:{},append(x){this.children.push(x)},addEventListener(k,v){this.events[k]=v},setAttribute(){}};nodes.push(e);return e;};
+ const container=el("root");let current=true;
+ const w={JamaicaTravelers:{normalize:x=>x}};
+ const fetch=async(u,o)=>{if(!o?.method)return {ok:true,json:async()=>mode==="disabled"?{...config,enabled:false}:config};
+ posts.push(JSON.parse(o.body));return {status:202,json:async()=>mode==="bad"?{...good,booked:true}:good};};
+ run(w,{createElement:el},fetch,fn=>timers.push(fn));
+ return {w,nodes,timers,posts,container,expire(){current=false;timers.forEach(fn=>fn())},mount:()=>w.JamaicaCustomerInquiry.mount(container,{getSelection:()=>current?{id}:null,rooms:[{adults:2,children:[]}],isCurrent:()=>current})};
+}
+const cases=[];
+const check=(n,b)=>{if(!b)throw Error(n);cases.push(n)};
+const a=fixture("good");await a.mount();
+const get=(f,t)=>f.nodes.find(n=>n.tag===t),form=get(a,"form"),button=get(a,"button"),contact=a.nodes.find(n=>n.tag==="input"&&n.type==="tel"),consent=a.nodes.find(n=>n.tag==="input"&&n.type==="checkbox");
+get(a,"select").value="phone";contact.value="+79990000000";consent.checked=true;
+await form.events.submit({preventDefault(){}});
+check("accepted response displays actual ticket",a.nodes.some(n=>String(n.textContent).includes(ticket)));
+check("contact and consent cleared",contact.value===""&&consent.checked===false);
+check("accepted request cannot be submitted again",button.disabled&&button.hidden);
+a.expire();check("receipt retained after proof expiry",!a.container.hidden);
+await form.events.submit({preventDefault(){}});check("no duplicate send",a.posts.length===1);
+const b=fixture("disabled");await b.mount();check("disabled configuration no form",!get(b,"form"));
+const c=fixture("good");await c.mount();c.expire();await get(c,"form").events.submit({preventDefault(){}});check("expired tour no new submission",c.posts.length===0&&c.container.hidden);
+const d=fixture("bad");await d.mount();get(d,"select").value="phone";d.nodes.find(n=>n.type==="tel").value="+79990000000";d.nodes.find(n=>n.type==="checkbox").checked=true;
+await get(d,"form").events.submit({preventDefault(){}});check("invalid receipt not shown as success",d.nodes.some(n=>String(n.textContent).includes("не подтверждено"))&&!get(d,"button").disabled);
+check("malformed ticket rejected",!a.w.JamaicaCustomerInquiry.receipt({...good,ticket:"unknown"}));
+console.log("V139_INQUIRY_RECEIPT_PASS "+cases.length);
