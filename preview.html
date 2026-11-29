@@ -106,7 +106,7 @@ function visualForSelected(chosen){
  $("visualDetailStatus").textContent="✓ Проверено JAMAICA · "+
   at+". Это не бронь: окончательные места и стоимость проверяются перед оформлением.";
 }
-function showSelection(p,feed,directory){
+function showSelection(p,feed){
   $("heading").textContent=p.country+" — "+p.hotel;
   if(!rooms){
     $("heading").textContent="Неверно указан состав туристов";
@@ -146,16 +146,26 @@ function showSelection(p,feed,directory){
   if(!pairPrice){
     $("bookingStatus").textContent="Для выбранного состава туристов официальный расчёт пока не подключён. Цена пары взрослых не переносится в договор. Оплата и бронирование не выполняются.";
   }
-  const h=directory.hotels.find(x=>x&&x.id===p.hotel_id&&x.country===p.country);
-  if(h){
-   $("hotelInfo").textContent=[h.name,h.resort,h.stars].filter(Boolean).join(" · ")+" — справочные сведения об отеле";
-   $("hotelLink").href="hotel.html?id="+encodeURIComponent(h.id);
-  }else{
-   $("hotelInfo").textContent="Информация об отеле временно не найдена в справочнике.";
-  }
+  $("hotelInfo").textContent="Загружаем справочные сведения об отеле отдельно.";
+  $("hotelLink").removeAttribute("href");
 
  if(p.status==="PREVIOUSLY_SEEN_NOT_RECHECKED"){
   $("bookingStatus").textContent="Этот вариант найден ранее, но требует обновления. Старая цена скрыта, для покупки нужна новая цена и подтверждение мест и рейсов.";
+ }
+}
+async function loadSelectedHotel(p){
+ try{
+  const res=await fetch("./destination-directory.json",{cache:"no-store",signal:AbortSignal.timeout(12000)});
+  if(!res.ok)throw Error("DIRECTORY_UNAVAILABLE");
+  const d=await res.json();
+  if(d.schema!=="jamaica.destination-directory.v1"||!Array.isArray(d.hotels))throw Error("DIRECTORY_INVALID");
+  const h=d.hotels.find(x=>x&&String(x.id)===String(p.hotel_id)&&x.country===p.country);
+  if(activeSelection!==p||!window.JamaicaPublicVisualPolicy.eligible(p,selectedProofs))return;
+  if(!h)throw Error("HOTEL_NOT_FOUND");
+  $("hotelInfo").textContent=[h.name,h.resort,h.stars].filter(Boolean).join(" · ")+" — справочные сведения об отеле";
+  $("hotelLink").href="hotel.html?id="+encodeURIComponent(h.id);
+ }catch{
+  if(activeSelection===p&&window.JamaicaPublicVisualPolicy.eligible(p,selectedProofs))$("hotelInfo").textContent="Справочник отелей временно недоступен. Параметры выбранного тура показаны выше.";
  }
 }
 function showAlternatives(rows,p,done,total){
@@ -197,6 +207,8 @@ function expireSelection(){
  $("visualDetailStatus").textContent="Требуется повторная проверка выбранного путешествия.";
  $("bookingStatus").textContent="Цена и наличие требуют новой проверки.";
  $("quoteLink").removeAttribute("href");
+ $("hotelLink").removeAttribute("href");
+ $("hotelInfo").textContent="Обновите поиск.";
 }
 setInterval(expireSelection,15000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")expireSelection();});
@@ -208,6 +220,8 @@ async function init(){
   return;
  }
  let selected=null,invalid=false;
+ // Only the first-party public catalogue is requested in parallel; no new supplier search.
+ const rootRequest=fetch("./tour-previews.json",{cache:"no-store",signal:AbortSignal.timeout(12000)}).then(r=>r.ok?r.json():null).catch(()=>null);
  selectedProofs=await window.JamaicaPublicVisualPolicy.load();
  if(!selectedProofs.has(id)){
   $("heading").textContent="Тур не прошёл обязательные проверки";
@@ -217,16 +231,10 @@ async function init(){
   return;
  }
  try{
-  const [pr,hr]=await Promise.all([
-   fetch("./tour-previews.json",{cache:"no-store"}),
-   fetch("./destination-directory.json",{cache:"no-store"})
-  ]);
-  if(!pr.ok||!hr.ok)throw Error("NO_FEED");
-  const feed=await pr.json(),directory=await hr.json();
-  if(feed.schema!=="jamaica.tour-previews.v1"||feed.bookable!==false||
+  const feed=await rootRequest;
+  if(!feed||feed.schema!=="jamaica.tour-previews.v1"||feed.bookable!==false||
      feed.quote_verified!==false||feed.availability_verified!==false||
-     !Array.isArray(feed.previews)||directory.schema!=="jamaica.destination-directory.v1"||
-     !Array.isArray(directory.hotels))throw Error("INVALID_FEED");
+     !Array.isArray(feed.previews))throw Error("INVALID_FEED");
   try{
    // The selected tour may be in any of the 52k source-backed shard rows.
    // Render detail immediately when encountered, then progressively improve
@@ -254,8 +262,9 @@ async function init(){
      }
      selected=found;
      activeSelection=found;
-     showSelection(found,feed,directory);
+     showSelection(found,feed);
      visualForSelected(found);
+     void loadSelectedHotel(found);
     }
     showAlternatives(rows,selected,done,total);
    });

@@ -39,6 +39,8 @@
 <link rel="apple-touch-icon" href="./favicon.png?v=20261122b">
 <link rel="preload" href="./assets/jamaica-parrot-hero-v2.avif" as="image" type="image/avif">
 <link rel="stylesheet" href="./assets/jamaica-search-ui.css">
+<link rel="stylesheet" href="./assets/jamaica-marketplace-v130.css">
+<link rel="stylesheet" href="./assets/commercial-v133.css">
 </head>
 <body>
 <header class="top">
@@ -60,8 +62,8 @@
 <main><section class="hero" id="top"><div class="wrap heroGrid">
  <div>
   <span class="kicker">✈ Туры с перелётом · Иркутск и другие города</span>
-  <h1>Отдых начинается <em>с правильного выбора.</em></h1>
-  <p>Страна, даты, отель и предварительная цена — в одном поиске. Сравнивайте варианты путешествий и изучайте отели, не уходя с JAMAICA.</p>
+  <h1>Весь отдых — <em>в одном поиске JAMAICA.</em></h1>
+  <p>Туры с перелётом из вашего города. Сравнивайте направления, даты, длительности и отели.</p>
   <div class="heroFine">Окончательная цена, наличие мест и перелёт проверяются перед договором и оплатой.</div>
  </div>
  <div class="heroArt" aria-label="Весёлый фирменный попугай JAMAICA в фиолетовых очках" role="img">
@@ -109,6 +111,12 @@
   </div>
  </form>
 </section></div>
+<section class="wrap marketShelf" id="marketplace" aria-label="Витрина направлений JAMAICA">
+ <div class="marketShelfHead"><div><h2>Куда полететь?</h2><p id="marketOrigin">Направления с недавно проверенными турами из выбранного города.</p></div><a href="#offers">Все результаты ↓</a></div>
+ <div id="marketCountries" class="marketGrid" aria-label="Направления с найденными турами"></div>
+ <p id="marketEmpty" class="marketEmpty" role="status">Загружаем витрину направлений…</p>
+ <section id="marketNear" class="marketNear" hidden aria-label="Ближайшие вылеты"><h3>Вылеты в ближайшие 7 дней</h3><div id="marketNearCountries" class="marketGrid"></div></section>
+<div id="commercialShelves"></div></section>
 <section class="section offerSection" id="offers"><div class="wrap">
 <div class="sectionHead"><div><div class="sectionTag">Результаты поиска</div>
 <h2>Найдите подходящий тур</h2>
@@ -146,7 +154,7 @@
  </aside>
  <div class="resultsMain">
 <div class="resultsToolbar">
-  <label class="micro" for="previewSort">Сортировка:</label>
+  <label class="micro" for="previewSort">Сортировка:</label><label class="favoritesToggle"><input id="groupHotels" type="checkbox" checked> По отелям</label>
   <select id="previewSort" aria-label="Сортировка туров">
     <option value="balanced">Разные страны · сначала недорогие</option>
     <option value="price">Сначала самые дешёвые по всем странам</option>
@@ -210,7 +218,7 @@
   <div id="alternativeTourMoreCards" class="alternativeTourCards"></div>
  </details>
 </section>
-<div class="offerCards" id="previewCards" aria-live="polite"></div>
+<details id="priceCalendarV133" class="commercialCalendar" hidden><summary>Календарь минимальных цен</summary><p class="micro">Только найденные варианты по текущим фильтрам; пустая дата не означает отсутствие туров.</p><div id="priceCalendarDates" class="commercialRail"></div></details><div class="offerCards" id="previewCards" aria-live="polite"></div>
 <button class="loadMore" type="button" id="previewMore" hidden>Показать ещё варианты поездок</button>
 <details id="historicalHotels" style="margin:18px 0" aria-label="Ранее проверенные гостиницы">
  <summary id="historicalHotelsHeading">Ранее проверенные гостиницы за два часа</summary>
@@ -243,6 +251,7 @@
 <summary class="hotelDirectorySummary"><span class="hotelDirectorySummaryText"><span class="sectionTag">Дополнительный поиск</span><strong>Каталог отелей по всем направлениям</strong><span class="micro">Найдите гостиницу по названию, стране или курорту. Наличие мест проверяется отдельно.</span></span><span class="hotelDirectorySummaryAction">Открыть каталог <span aria-hidden="true">⌄</span></span></summary>
 <div class="hotelDirectoryBody">
 <div class="sectionHead"><div><div class="sectionTag">Гостиницы</div><h2>Изучите интересующие отели</h2><p>Справочные сведения о гостиницах по странам и курортам. Доступность номеров и итоговая цена проверяются при подборе конкретного тура.</p></div><span class="count" id="hotelGuideCount">Загрузка полного каталога гостиниц…</span></div>
+<div class="directoryFilters"><label>Страна<select id="directoryCountry"><option value="">Все страны</option></select></label><label>Курорт<select id="directoryResort"><option value="">Все курорты</option></select></label><label>Категория<select id="directoryStars"><option value="">Все категории</option><option value="5">5 ★</option><option value="4">4 ★</option><option value="3">3 ★</option><option value="2">2 ★</option><option value="1">1 ★</option></select></label></div>
 <div class="destToolbar"><input id="hotelGuideSearch" type="search" placeholder="Название гостиницы, страна или курорт…" aria-label="Поиск по справочнику отелей"><span class="micro" id="hotelGuideStatus" role="status" aria-live="polite">Загружаем справочные данные об отелях…</span></div>
 <div class="destinationGrid" id="hotelGuideCards" style="margin-top:20px"></div>
 <button class="loadMore" id="hotelGuideMore" type="button" hidden>Показать все отели</button>
@@ -267,6 +276,8 @@
 <script src="./scripts/departure-geo.js"></script>
 <script src="./scripts/search-recovery.js"></script>
 <script src="./scripts/application-reference.js"></script>
+<script src="./scripts/marketplace-v130.js"></script>
+<script src="./scripts/commercial-v133.js"></script>
 <script>
 (function(){
 "use strict";
@@ -469,14 +480,19 @@ setInterval(loadOffers,60000);
 async function loadHotelReference(){
  const out=$("hotelGuideCards"),input=$("hotelGuideSearch"),more=$("hotelGuideMore");
  let hotels=[],countries=[],visible=0,view=[];
- const normalized=s=>(typeof s==="string"?s:"").trim().toLocaleLowerCase("ru");
+ const countrySelect=$("directoryCountry"),resortSelect=$("directoryResort"),starSelect=$("directoryStars");
+ function fill(select,values,placeholder){
+   const previous=select.value;select.replaceChildren(new Option(placeholder,""));
+   for(const value of [...new Set(values.filter(v=>typeof v==="string"&&v.trim()))].sort((a,b)=>a.localeCompare(b,"ru")))select.add(new Option(value,value));
+   if([...select.options].some(o=>o.value===previous))select.value=previous;
+ }
+ function facets(){
+   fill(countrySelect,hotels.map(h=>h.country),"Все страны");
+   fill(resortSelect,hotels.filter(h=>!countrySelect.value||h.country===countrySelect.value).map(h=>h.resort),"Все курорты");
+ }
  function render(rebuild=true){
-  const q=normalized(input.value), country=normalized($("destination").value),
-        hotel=normalized($("hotelSearch").value);
   if(rebuild){
-   view=hotels.filter(h=>(!country||normalized(h.country)===country)
-      &&(!hotel||normalized(h.name).includes(hotel))
-      &&(!q||normalized([h.country,h.name,h.resort,h.stars].join(" ")).includes(q)));
+   view=window.JamaicaCommercial.hotelFilter(hotels,{country:countrySelect.value,resort:resortSelect.value,star:starSelect.value,query:input.value});
    visible=0;out.replaceChildren();
   }
   const batch=view.slice(visible,visible+48),frag=document.createDocumentFragment();
@@ -486,9 +502,13 @@ async function loadHotelReference(){
    c.append(el("h3","",item.name));
    c.append(el("p","",(item.resort?item.resort+" · ":"")+item.country
       +(item.stars?" · "+item.stars:"")+" · справочные сведения"));
-   const link=el("a","askCountry","Подробнее об отеле: фото и отзывы →");
-   link.href="hotel.html?id="+encodeURIComponent(item.id);
-   c.append(link);frag.append(c);
+   if(/^\d{7,20}$/.test(String(item.id||""))){
+    const link=el("a","askCountry","Подробнее об отеле →");
+    link.href="hotel.html?id="+encodeURIComponent(item.id);c.append(link);
+   }
+   const find=el("button","btn btnTeal","Найти туры в этот отель");find.type="button";
+   find.addEventListener("click",()=>{resetCatalogRestrictions(item.country,null,false);$("hotelSearch").value=item.name;form.requestSubmit();});
+   c.append(find);frag.append(c);
   }
   out.append(frag);visible+=batch.length;
   if(!view.length)out.append(el("div","empty","По этим условиям отели в справочнике не найдены. Снимите фильтр страны или название отеля."));
@@ -496,9 +516,11 @@ async function loadHotelReference(){
   $("hotelGuideStatus").textContent="Справочник обновлён; цены, наличие и даты требуют отдельного подтверждения.";
   more.hidden=visible>=view.length;
  }
- window.jamaicaUpdateHotels=()=>render(true);
+ countrySelect.addEventListener("change",()=>{resortSelect.value="";facets();render(true);});
+ resortSelect.addEventListener("change",()=>render(true));starSelect.addEventListener("change",()=>render(true));
+ window.jamaicaUpdateHotels=()=>{}; // directory independent of tour search
  try{
-  const response=await fetch("./destination-directory.json",{cache:"no-store"});
+  const response=await fetch("./destination-directory.json",{cache:"no-store",signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error("DIRECTORY_HTTP_"+response.status);
   const data=await response.json();
   if(data.schema!=="jamaica.destination-directory.v1"||
@@ -512,19 +534,19 @@ async function loadHotelReference(){
   if(!hotels.length)throw Error("HOTELS_EMPTY");
   input.addEventListener("input",()=>render(true));
   more.addEventListener("click",()=>render(false));
-  render(true);
+  facets();render(true);
  }catch(err){
   $("hotelGuideCount").textContent="Каталог обновляется";
   $("hotelGuideStatus").textContent="Не удалось загрузить расширенный справочник. Покажем ранее сохранённые варианты.";
   try{
-   const response=await fetch("./hotel-reference.json",{cache:"no-store"});
+   const response=await fetch("./hotel-reference.json",{cache:"no-store",signal:AbortSignal.timeout(12000)});
    if(!response.ok)throw Error("FALLBACK_HTTP");
    const guide=await response.json();
    if(guide.schema!=="jamaica.hotel-reference.v1"||!Array.isArray(guide.hotels))throw Error("FALLBACK_SCHEMA");
    hotels=guide.hotels.map(h=>({id:h.id,name:h.hotel,country:h.country,resort:h.region,stars:""}));
    input.addEventListener("input",()=>render(true));
    more.addEventListener("click",()=>render(false));
-   render(true);
+   facets();render(true);
   }catch(fallbackError){
    $("hotelGuideStatus").textContent="Справочник гостиниц временно недоступен.";
   }
@@ -912,12 +934,12 @@ function interleaveCountries(rows){
  return window.JamaicaCountryOffers.interleaveCountries(rows);
 }
 let quickCountriesExpanded=false;
-function resetCatalogRestrictions(country=""){
+function resetCatalogRestrictions(country="",range=null,submit=true){
  $("destination").value=country;sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";
- $("dateFrom").value="";$("dateTo").value="";$("dateTo").min="";
+ $("dateFrom").value=range?.from||"";$("dateTo").value=range?.to||"";$("dateTo").min=range?.from||"";
  selectedNights.clear();
  $("hotelSearch").value="";$("budget").value="";$("favoritesOnly").checked=false;
- syncNightPickers();sourceFilterOptions();form.requestSubmit();
+ syncNightPickers();sourceFilterOptions();if(submit)form.requestSubmit();
 }
 function renderCountryShortcuts(chosen){
  const counts=window.JamaicaCountryOffers.countryCounts(
@@ -1082,7 +1104,7 @@ function renderHourlyCheckedDates(){
 }
 async function loadHourlyCheckedDates(){
  try{
-  const response=await fetch("./recent-checked-dates.json",{cache:"no-store"});
+  const response=await fetch("./recent-checked-dates.json",{cache:"no-store",signal:AbortSignal.timeout(8000)});
   if(!response.ok)throw Error("HISTORY_UNAVAILABLE");
   const raw=await response.text();
   if(raw.length>1000000)throw Error("HISTORY_OVERSIZE");
@@ -1156,9 +1178,71 @@ $("historicalHotels").addEventListener("toggle",()=>{
  if($("historicalHotels").open){renderHistoricalHotels(true);void loadHistoricalHotels();}
 });
 $("historicalHotelsMore").addEventListener("click",()=>{historicalHotelLimit+=24;renderHistoricalHotels();});
+let commercialShelfSignature=null;
+function renderCommercialShelves(rows,city,partyTwo,moment){
+ const root=$("commercialShelves");
+ const selected=partyTwo?window.JamaicaCommercial.shelves(rows,city,referencePrice,moment):{near:[],value:[],long:[]};
+ const signature=JSON.stringify([city,partyTwo,...Object.values(selected).map(list=>list.map(({row,amount})=>[row.id,row.depart_date,row.nights,amount]))]);
+ if(signature===commercialShelfSignature)return;
+ commercialShelfSignature=signature;root.replaceChildren();
+ if(!partyTwo)return;
+ for(const [name,title,description] of [["near","Ближайшие вылеты","Поездки в ближайшие 7 дней"],["value","Выгодные варианты","Низкие проверенные цены по разным странам"],["long","Длительный отдых","Поездки от 10 ночей"]]){
+  if(!selected[name].length)continue;
+  const section=el("section","commercialShelf"),rail=el("div","commercialRail");
+  section.append(el("h3","",title),el("p","micro",description+" · за двух взрослых на момент проверки"));
+  for(const {row,amount} of selected[name]){
+   const card=el("article","commercialTile");
+   card.append(previewCardPhoto(row),el("span","countryBadge",row.country),el("strong","",row.hotel),el("span","marketPrice",amount.toLocaleString("ru-RU")+" ₽"),el("small","",row.depart_date.split("-").reverse().join(".")+" · "+row.nights+" ноч."));
+   const link=el("a","btn btnTeal","Посмотреть тур");
+   link.href=(isApplicationReference(row)?"application-detail.html?id=":"preview.html?id=")+encodeURIComponent(row.id);
+   card.append(link);rail.append(card);
+  }
+  section.append(rail);root.append(section);
+ }
+}
+function renderPriceCalendar(rows,partyTwo){
+ const section=$("priceCalendarV133"),target=$("priceCalendarDates");
+ const data=window.JamaicaCommercial.calendar(rows,row=>partyTwo?referencePrice(row):null);
+ section.hidden=!data.length;target.replaceChildren();
+ for(const d of data){
+  const b=el("button","commercialDate");b.type="button";
+  b.append(el("strong","",d.date.split("-").reverse().join(".")),el("span","",d.min===null?"Цена уточняется":d.min.toLocaleString("ru-RU")+" ₽"),el("small","",d.hotels+" групп · "+d.count+" вар."));
+  b.addEventListener("click",()=>{$("dateFrom").value=d.date;$("dateTo").value=d.date;$("dateTo").min=d.date;form.requestSubmit();});
+  target.append(b);
+ }
+}
+function renderMarketplace(){
+ const moment=Date.now(),city=$("departure").value.trim(),partyTwo=Travelers.isTwoAdults(travelerUI.current());
+ const rows=verifiedRows();
+ const groups=window.JamaicaMarketplace.summary(rows,city,row=>partyTwo?referencePrice(row):null,moment);
+ renderCommercialShelves(rows,city,partyTwo,moment);
+ $("marketOrigin").textContent="Из "+city+" · только недавно проверенные варианты. Цена уточняется перед оформлением.";
+ const tile=(g,near=false)=>{
+  const b=el("button","marketTile");b.type="button";
+  b.append(el("strong","",g.country));
+  const amount=near?g.nearMin:g.minPrice;
+  b.append(el("span","marketPrice",amount===null?"Цена уточняется":"от "+amount.toLocaleString("ru-RU")+" ₽"));
+  b.append(el("small","",amount===null?(partyTwo?"Новая проверка цены необходима":"Расчёт для выбранного состава"):"за 2 взрослых на момент проверки"));
+  b.append(el("small","",(near?g.nearCount:g.count).toLocaleString("ru-RU")+" вариантов"+(near?"":" · "+g.dates.length+" дат")));
+  if(!near)b.append(el("small","","Ночей: "+g.nights.join(", ")));
+  b.append(el("span","marketLink","Смотреть туры →"));
+  b.addEventListener("click",()=>{
+   const from=new Date(moment).toISOString().slice(0,10),to=new Date(moment+7*86400000).toISOString().slice(0,10);
+   resetCatalogRestrictions(g.country,near?{from,to}:null);
+  });
+  return b;
+ };
+ const frag=document.createDocumentFragment(),nearFrag=document.createDocumentFragment();
+ for(const g of groups.slice(0,12))frag.append(tile(g));
+ const near=groups.filter(g=>g.nearCount>0).sort((a,b)=>(a.nearMin??Infinity)-(b.nearMin??Infinity)||b.nearCount-a.nearCount);
+ for(const g of near.slice(0,4))nearFrag.append(tile(g,true));
+ $("marketCountries").replaceChildren(frag);$("marketNearCountries").replaceChildren(nearFrag);
+ $("marketNear").hidden=!near.length;$("marketEmpty").hidden=groups.length>0;
+ $("marketEmpty").textContent=previewsLoaded?"Свежие варианты из выбранного города пока не получены. Ниже доступны другие направления и ранее проверенные даты.":"Загружаем витрину направлений…";
+}
 function renderTourPreviews(reset=true){
  const target=$("previewCards"),more=$("previewMore");
- if(reset){target.replaceChildren();previewVisible=0;}
+ if(reset){target.replaceChildren();previewVisible=0;renderMarketplace();}
  const origin=$("departure").value.trim().toLocaleLowerCase("ru");
  const country=$("destination").value.trim().toLocaleLowerCase("ru");
  const date=$("dateFrom").value,dateTo=$("dateTo").value;
@@ -1199,6 +1283,11 @@ function renderTourPreviews(reset=true){
  }
  if(!country&&!(sortMode==="price"&&partyTwoAdults))list=interleaveCountries(list);
  if($("favoritesOnly").checked)list=list.filter(x=>favoriteIds.has(x.id));
+ const variantTotal=list.length,hotelGroups=window.JamaicaCommercial.group(list);
+ if(reset)renderPriceCalendar(list,partyTwoAdults);
+ const grouped=$("groupHotels").checked;
+ const groupsByKey=new Map(hotelGroups.map(g=>[window.JamaicaCommercial.key(g.representative),g]));
+ if(grouped)list=hotelGroups.map(g=>g.representative);
  // Actual date availability for this city and country, including dates
  // outside the selected range only as explicitly labelled alternatives.
  const dateOptions=window.JamaicaSearchRecovery.dateOptions(verifiedRows(),
@@ -1351,6 +1440,17 @@ function renderTourPreviews(reset=true){
    const details=el("a","btn btnWhite","Посмотреть тур →");
    details.href=(isApplicationReference(x)?"application-detail.html?id=":"preview.html?id=")+encodeURIComponent(x.id)+partySuffix;
    priceBox.append(details);
+    if(grouped){
+     const g=groupsByKey.get(window.JamaicaCommercial.key(x)),min=window.JamaicaCommercial.minimum(g.rows,r=>partyTwoAdults?referencePrice(r):null);
+     const variants=el("details","commercialVariants");variants.append(el("summary","",g.rows.length+" вариантов"+(min.amount===null?"":" · от "+min.amount.toLocaleString("ru-RU")+" ₽")));
+     for(const r of g.rows.slice(0,12)){
+      const p=partyTwoAdults?referencePrice(r):null;
+      const a=el("a","commercialVariant",r.depart_date+" · "+r.nights+" ноч. · "+r.room+" · "+(p===null?"Цена уточняется":p.toLocaleString("ru-RU")+" ₽"));
+      a.href=(isApplicationReference(r)?"application-detail.html?id=":"preview.html?id=")+encodeURIComponent(r.id)+partySuffix;variants.append(a);
+     }
+     if(g.rows.length>12)variants.append(el("small","","Для остальных вариантов отключите группировку «По отелям»."));
+     priceBox.append(variants);
+    }
    const save=el("button","saveTour",
      favoriteIds.has(x.id)?"♥ В избранном":"♡ Сохранить");
    save.type="button";
@@ -1426,14 +1526,14 @@ function renderTourPreviews(reset=true){
    availableCountries.length+(availableCountries.length?": "+availableCountries.slice(0,7).join(", ")+".":"; совпадений пока нет.")+
    "") :
   "Проверяем обязательные условия туров…";
- $("previewCount").textContent=previewsLoaded?list.length.toLocaleString("ru-RU")+" вариантов по выбранным параметрам в текущей публикации"+(previewTruncated?" (каталог усечён, возможны другие варианты).":"."):
+ $("previewCount").textContent=previewsLoaded?variantTotal.toLocaleString("ru-RU")+" вариантов по выбранным параметрам в текущей публикации"+(previewTruncated?" (каталог усечён, возможны другие варианты).":"."):
  "Не удалось загрузить текущие подробные варианты; доступен общий справочник отелей.";
  if(previewsLoaded){
    $("visualProofNotice").textContent=verifiedRows().length?
      "Показываем недавно проверенные варианты. Цена и наличие мест уточняются перед оформлением.":
      "Пока нет свежих проверенных вариантов. Непроверенные предложения не показываются.";
  }
- $("searchResultsCount").textContent=previewsLoaded?list.length.toLocaleString("ru-RU")+" найдено":"Поиск данных…";
+ $("searchResultsCount").textContent=previewsLoaded?hotelGroups.length.toLocaleString("ru-RU")+" групп отелей · "+variantTotal.toLocaleString("ru-RU")+" вариантов":"Поиск данных…";
  $("searchRecoveryActions")?.remove();
  $("searchProgress").querySelector(".recoveryTourSection")?.remove();
  $("searchProgress").classList.toggle("hide",previewsLoaded&&list.length>0);
@@ -1614,6 +1714,7 @@ $("otherCountries").addEventListener("click",()=>{
 $("previewSort").addEventListener("change",()=>renderTourPreviews(true));
 // Evidence is a permanent publication rule, not an optional filter.
 $("previewMore").addEventListener("click",()=>renderTourPreviews(false));
+$("groupHotels").addEventListener("change",()=>renderTourPreviews(true));
 async function loadVisualProofs(render=true){
  visualProofs=await window.JamaicaPublicVisualPolicy.load();
  $("visualProofNotice").textContent="Показываем недавно проверенные варианты. Цена и наличие мест уточняются перед оформлением.";
@@ -1622,15 +1723,17 @@ async function loadVisualProofs(render=true){
    renderTourPreviews(true);
  }
 }
-async function loadTourPreviews(){
+async function loadTourPreviews(proofReady=Promise.resolve()){
  const serial=++previewLoadSerial;
  try{
-  const response=await fetch("./tour-previews.json",{cache:"no-store"});
+  const response=await fetch("./tour-previews.json",{cache:"no-store",signal:AbortSignal.timeout(12000)});
   if(!response.ok)throw Error("PREVIEW_FEED_HTTP");
   const data=await response.json();
   if(data.schema!=="jamaica.tour-previews.v1"||data.bookable!==false||
      data.quote_verified!==false||data.availability_verified!==false||
      !Array.isArray(data.previews)||data.previews.length>8000)throw Error("PREVIEW_FEED_INVALID");
+  // Download root and proofs in parallel, but do not install new rows before proofs settle.
+  await proofReady;
   const refreshed=Date.parse(data.refreshed_at_utc||"");
   const age=Date.now()-refreshed;
   previewPriceFresh=Number.isFinite(refreshed)&&age>=-60000&&age<=30*60*1000;
@@ -1735,6 +1838,7 @@ async function loadTourPreviews(){
    }
   }
  }catch(e){
+  await proofReady;
   $("previewUpdatedAt").textContent="Не удалось проверить обновление каталога. Последняя загруженная копия может быть устаревшей.";
   sourceFilterOptions();renderTourPreviews(true);
  }
@@ -1751,24 +1855,25 @@ async function refreshCatalog(){
  if(catalogRefreshInFlight)return;
  catalogRefreshInFlight=true;
  try{
-  const secondFeed=window.JamaicaApplicationReference.load();
-  const hourlyLoad=loadHourlyCheckedDates();
-  await loadVisualProofs(false);
-  await loadTourPreviews();
-  applicationRows=await secondFeed;
-  await hourlyLoad;
-  if(applicationRows.length)previewsLoaded=true;
+  const secondFeed=window.JamaicaApplicationReference.load().then(rows=>{
+   applicationRows=rows;
+   if(rows.length)previewsLoaded=true;
+   sourceFilterOptions();renderTourPreviews(true);
+  });
+  const hourlyLoad=loadHourlyCheckedDates().then(()=>renderHourlyCheckedDates());
+  const proofReady=loadVisualProofs(false);
+  await Promise.all([proofReady,loadTourPreviews(proofReady)]);
+  await secondFeed;
+  void hourlyLoad;
   sourceFilterOptions();renderTourPreviews(true);
   // Pages can briefly serve different generations of the two files. Retry
   // the pair with bounded delays; never relax proof or exact-price checks.
-  const needsPairRetry=()=>previewRecords.some(row=>row.status==="REFERENCE_PRICE_LIST_ONLY"&&
-   (!visualProofs.has(row.id)||(row.price_source==="BG_EXACT_SELECTED_GREEN_BROWSER"&&
-    row.price_observed_at_utc!==visualProofs.get(row.id)?.observed_at_utc)));
+  const needsPairRetry=()=>window.JamaicaMarketplace.needsPairRetry(previewRecords,visualProofs);
   for(const delay of [650,1800]){
    if(!needsPairRetry())break;
    await new Promise(resolve=>setTimeout(resolve,delay));
-   await loadVisualProofs(false);
-   await loadTourPreviews();
+   const retryProofReady=loadVisualProofs(false);
+   await Promise.all([retryProofReady,loadTourPreviews(retryProofReady)]);
   }
  }finally{
   lastCatalogRefreshAt=Date.now();catalogRefreshInFlight=false;
@@ -1860,7 +1965,7 @@ setInterval(()=>{
 // A proof can expire between two network refreshes. Remove stale cards
 // without contacting either GitHub or the supplier.
 setInterval(()=>{
- if(document.visibilityState!=="visible"||catalogRefreshInFlight)return;
+ if(document.visibilityState!=="visible")return;
  const now=Date.now();
  renderHourlyCheckedDates();
  if($("historicalHotels").open){renderHistoricalHotels();void loadHistoricalHotels();}

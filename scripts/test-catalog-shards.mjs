@@ -32,7 +32,8 @@ const part={schema:'jamaica.tour-preview-shard.v1',
   quote_verified:false,availability_verified:false,previews:[second]};
 const files={'./tour-previews-shards/part-001.json':part};
 let hits=0;
-const context={window:{},fetch:async path=>{
+const context={window:{},AbortSignal,fetch:async (path,options)=>{
+ assert.ok(options.signal instanceof AbortSignal,'Every shard fetch must have a real abort signal');
  hits++;
  const data=files[path];
  return {ok:!!data,json:async()=>data};
@@ -95,7 +96,8 @@ const widePages=Object.fromEntries(wideParts.map((part,i)=>[
     previews:[seven[i]]}
 ]));
 let activeShards=0,maxActiveShards=0;
-const wideContext={window:{},fetch:async path=>{
+const wideContext={window:{},AbortSignal,fetch:async (path,options)=>{
+ assert.ok(options.signal instanceof AbortSignal,'Every shard fetch must have a real abort signal');
   activeShards++;
   maxActiveShards=Math.max(maxActiveShards,activeShards);
   await new Promise(resolve=>setTimeout(resolve,10));
@@ -119,7 +121,8 @@ assert.equal((await wideContext.window.JamaicaCatalog.findPreview(
    missing shard once, and still find tours in later successful shards. */
 const firstShard="./tour-previews-shards/part-001.json";
 let brokenCalls=0;
-const brokenContext={window:{},fetch:async path=>{
+const brokenContext={window:{},AbortSignal,fetch:async (path,options)=>{
+ assert.ok(options.signal instanceof AbortSignal,'Every shard fetch must have a real abort signal');
  if(path===firstShard){
   brokenCalls++;
   return {ok:false,json:async()=>null};
@@ -141,7 +144,8 @@ await assert.rejects(()=>brokenContext.window.JamaicaCatalog.findPreview(
  wideRoot,"p_"+'f'.repeat(24)),/INCOMPLETE_SHARDED_CATALOG/,
  'An incomplete catalog cannot honestly claim that an absent tour does not exist');
 let transientCalls=0;
-const transient={window:{},fetch:async path=>{
+const transient={window:{},AbortSignal,fetch:async (path,options)=>{
+ assert.ok(options.signal instanceof AbortSignal,'Every shard fetch must have a real abort signal');
  if(path===firstShard&&transientCalls++===0)
   return {ok:false,json:async()=>null};
  return {ok:!!widePages[path],json:async()=>widePages[path]};

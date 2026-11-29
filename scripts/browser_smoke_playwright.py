@@ -280,6 +280,20 @@ def main():
                        "ADVANCED_BUDGET_HOTEL_FILTERS_MISSING")
                 ensure(page.locator("#favoritesOnly").count()==1,
                        "BROWSER_SAVED_TOURS_CONTROL_MISSING")
+                # Verify grouped view independently, then run legacy exact-row
+                # journey in the explicitly ungrouped view.
+                ensure(page.locator("#groupHotels").is_checked(),"DEFAULT_HOTEL_GROUPING")
+                groups={ (r["country"],r.get("resort",""),str(r["hotel_id"]).strip().lower()) for r in test_rows }
+                grouped_cards=page.locator("#previewCards article.offerCard")
+                ensure(grouped_cards.count()==min(30,len(groups)),"GROUPED_HOTEL_COUNT")
+                ensure(page.locator("#previewCards .commercialVariants").count()==grouped_cards.count(),
+                       "GROUPED_VARIANTS_DISCLOSURE_MISSING")
+                ensure(page.locator("#priceCalendarDates button").count()>0,
+                       "PRICE_CALENDAR_EMPTY_WITH_MATCHES")
+                page.locator("#groupHotels").uncheck()
+                ensure(page.locator("#previewCards article.offerCard").count()==min(30,len(test_rows)),
+                       "UNGROUPED_VIEW_LOST_VARIANTS")
+                print("V134_GROUPED_AND_EXACT_TOUR_VIEWS_PASS")
                 # A real filter changes the displayed catalog, not just its label.
                 page.locator("#filterCountry").select_option(test_country)
                 page.locator("#filterApply").click()
