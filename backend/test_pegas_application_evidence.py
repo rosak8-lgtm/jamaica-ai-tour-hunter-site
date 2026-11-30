@@ -23,4 +23,18 @@ class Tests(unittest.TestCase):
         self.assertFalse(validate_application_evidence(self.s,self.a,now=self.now+timedelta(minutes=16)))
         self.assertFalse(validate_application_evidence(self.s,{**self.a,"observed_at_utc":(self.now-timedelta(seconds=31)).isoformat()},now=self.now))
 
+    def test_review_disposition_is_binding_on_both_observations(self):
+        for changes in ({"publication_allowed":False},{"commercial_ready":False},
+                        {"all_fees_verified":False},{"review_required":True},
+                        {"explicit_period_status":"CONFLICT"},{"explicit_period_status":"NOT_IDENTIFIED"},
+                        {"publication_allowed":"false"}):
+            with self.subTest(changes=changes):
+                self.assertFalse(validate_application_evidence(self.s|changes,self.a,now=self.now))
+                self.assertFalse(validate_application_evidence(self.s,self.a|changes,now=self.now))
+        self.assertTrue(validate_application_evidence(self.s,self.a|{"explicit_period_status":"MATCH",
+                        "publication_allowed":True,"review_required":False},now=self.now))
+
+    def test_quote_nights_use_exact_integer(self):
+        self.assertFalse(validate_application_evidence(self.s,self.a|{"nights":float(self.s["nights"])},now=self.now))
+
 if __name__=="__main__":unittest.main()
