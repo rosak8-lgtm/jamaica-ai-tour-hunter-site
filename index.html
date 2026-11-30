@@ -1244,8 +1244,10 @@ function renderMarketplace(){
   const b=el("button","marketTile");b.type="button";
   b.append(el("strong","",g.country));
   const amount=near?g.nearMin:g.minPrice;
+  const trip=near?g.nearCheapest:g.cheapest;
   b.append(el("span","marketPrice",amount===null?"Цена уточняется":"от "+amount.toLocaleString("ru-RU")+" ₽"));
   b.append(el("small","",amount===null?(partyTwo?"Новая проверка цены необходима":"Расчёт для выбранного состава"):"за 2 взрослых на момент проверки"));
+  if(trip)b.append(el("small","","Вылет "+trip.date.split("-").reverse().join(".")+" · "+trip.nights+" ноч."));
   b.append(el("small","",(near?g.nearCount:g.count).toLocaleString("ru-RU")+" вариантов"+(near?"":" · "+g.dates.length+" дат")));
   if(!near)b.append(el("small","","Ночей: "+g.nights.join(", ")));
   b.append(el("span","marketLink","Смотреть туры →"));
@@ -1256,9 +1258,9 @@ function renderMarketplace(){
   return b;
  };
  const frag=document.createDocumentFragment(),nearFrag=document.createDocumentFragment();
- for(const g of groups.slice(0,12))frag.append(tile(g));
+ for(const g of groups)frag.append(tile(g));
  const near=groups.filter(g=>g.nearCount>0).sort((a,b)=>(a.nearMin??Infinity)-(b.nearMin??Infinity)||b.nearCount-a.nearCount);
- for(const g of near.slice(0,4))nearFrag.append(tile(g,true));
+ for(const g of near)nearFrag.append(tile(g,true));
  $("marketCountries").replaceChildren(frag);$("marketNearCountries").replaceChildren(nearFrag);
  $("marketNear").hidden=!near.length;$("marketEmpty").hidden=groups.length>0;
  $("marketEmpty").textContent=previewsLoaded?"Свежие варианты из выбранного города пока не получены. Ниже доступны другие направления и ранее проверенные даты.":"Загружаем витрину направлений…";

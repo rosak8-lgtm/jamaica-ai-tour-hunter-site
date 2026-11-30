@@ -3,6 +3,12 @@
 (function(root){
 "use strict";
 const DAY=86400000;
+function betterTrip(current, price, row){
+ if(!Number.isSafeInteger(price)||price<=0)return current;
+ if(current && (current.price<price || (current.price===price &&
+    (current.date<row.depart_date || (current.date===row.depart_date && current.nights<=row.nights)))))return current;
+ return {price,date:row.depart_date,nights:row.nights};
+}
 function summary(rows,origin,priceOf,now=Date.now()){
  if(!Array.isArray(rows)||typeof priceOf!=="function"||!Number.isFinite(now))return [];
  const groups=new Map(),seen=new Set();
@@ -16,13 +22,16 @@ function summary(rows,origin,priceOf,now=Date.now()){
      !Number.isInteger(r.nights)||r.nights<3||r.nights>180)continue;
   seen.add(r.id);
   let g=groups.get(r.country);
-  if(!g){g={country:r.country,count:0,dates:new Set(),nights:new Set(),minPrice:null,nearCount:0,nearMin:null};groups.set(r.country,g);}
+  if(!g){g={country:r.country,count:0,dates:new Set(),nights:new Set(),cheapest:null,nearCount:0,nearCheapest:null};groups.set(r.country,g);}
   g.count++;g.dates.add(r.depart_date);g.nights.add(r.nights);
-  const p=priceOf(r),valid=Number.isSafeInteger(p)&&p>0;
-  if(valid&&(g.minPrice===null||p<g.minPrice))g.minPrice=p;
-  if(r.depart_date<=end){g.nearCount++;if(valid&&(g.nearMin===null||p<g.nearMin))g.nearMin=p;}
+  const price=priceOf(r);
+  g.cheapest=betterTrip(g.cheapest,price,r);
+  if(r.depart_date<=end){
+   g.nearCount++;
+   g.nearCheapest=betterTrip(g.nearCheapest,price,r);
+  }
  }
- return [...groups.values()].map(g=>({...g,dates:[...g.dates].sort(),nights:[...g.nights].sort((a,b)=>a-b)}))
+ return [...groups.values()].map(g=>({...g,minPrice:g.cheapest?.price??null,nearMin:g.nearCheapest?.price??null,dates:[...g.dates].sort(),nights:[...g.nights].sort((a,b)=>a-b)}))
   .sort((a,b)=>(a.minPrice??Infinity)-(b.minPrice??Infinity)||b.count-a.count||a.country.localeCompare(b.country,"ru"));
 }
 function needsPairRetry(rows,proofs,now=Date.now()){

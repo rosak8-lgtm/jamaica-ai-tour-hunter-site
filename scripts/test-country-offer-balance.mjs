@@ -51,3 +51,39 @@ assert.equal(compareCountries("Вьетнам","Абхазия")<0,true);
 assert.equal(interleaveCountries([]).length,0);
 assert.equal(countryCounts(null,"Иркутск").size,0);
 console.log("JAMAICA_COUNTRY_BALANCED_RESULTS_ALL_COUNTRIES_PASS");
+
+vm.runInNewContext(fs.readFileSync("scripts/marketplace-v130.js","utf8"),context);
+const trips = countries.map((country,i)=>({
+  id:String(i),country,origin:"Иркутск",depart_date:"2026-12-05",nights:7,price:120000
+}));
+trips.push({...trips[0],id:"later",depart_date:"2026-12-19",nights:11,price:93000},
+           {...trips[0],id:"earlier",depart_date:"2026-12-17",nights:8,price:93000},
+           {...trips[0],id:"othercity",origin:"Москва",price:50000});
+const now=Date.parse("2026-12-01T10:00:00Z");
+const groups=context.window.JamaicaMarketplace.summary(trips,"Иркутск",r=>r.price,now);
+assert.equal(groups.length,countries.length);
+assert.deepEqual({...groups[0].cheapest},{price:93000,date:"2026-12-17",nights:8});
+assert.deepEqual({...groups[0].nearCheapest},{price:120000,date:"2026-12-05",nights:7});
+const blank=context.window.JamaicaMarketplace.summary(trips,"Иркутск",()=>null,now);
+assert.ok(blank.every(g=>g.cheapest===null && g.nearCheapest===null));
+const page=fs.readFileSync("index.html","utf8");
+const render=page.slice(page.indexOf("function renderMarketplace()"),page.indexOf("function renderTourPreviews("));
+function element(){return {children:[],append(...nodes){this.children.push(...nodes);},
+ replaceChildren(...nodes){this.children=nodes;},addEventListener(){}};}
+const nodes=new Map();
+const get=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
+get("departure").value="Иркутск";
+vm.runInNewContext(render+"\nrenderMarketplace()",{
+ window:context.window,Date:class extends Date{static now(){return now;}},
+ $:get,Travelers:{isTwoAdults:()=>true},travelerUI:{current:()=>({})},verifiedRows:()=>trips,
+ referencePrice:r=>r.price,renderCommercialShelves(){},el:(tag,cls,text)=>({...element(),text}),
+ document:{createDocumentFragment:element}, previewsLoaded:true
+});
+for(const id of ["marketCountries","marketNearCountries"]){
+ const tiles=get(id).children[0].children;
+ assert.equal(tiles.length,countries.length);
+ const first=tiles.find(x=>x.children[0].text===countries[0]);
+ const phrase=id==="marketCountries"?"Вылет 17.12.2026 · 8 ноч.":"Вылет 05.12.2026 · 7 ноч.";
+ assert.ok(first.children.some(x=>x.text===phrase));
+}
+console.log("JAMAICA_COUNTRY_TILE_EXACT_TRIP_AND_ALL_DESTINATIONS_PASS");
