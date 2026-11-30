@@ -23,7 +23,27 @@ assert.equal(A.eligible(row,now+900001),false);
 assert.equal(A.parse({...feed,previews:[row,row]},now).length,0);
 assert.equal(A.parse({...feed,refreshed_at_utc:new Date(now-31000).toISOString()},now).length,0);
 assert.equal(A.parse({...feed,bookable:true},now).length,0);
-assert.equal(A.parse(JSON.parse(fs.readFileSync("application-reference.json","utf8")),now).length,0);
+// Validate the checked-in snapshot at publication time. It can legitimately
+// contain offers and will normally be older than 15 minutes on a later CI run.
+function checkPublished(snapshot){
+ assert.equal(snapshot.schema,feed.schema);
+ assert.equal(snapshot.bookable,false);
+ assert.equal(snapshot.quote_verified,false);
+ assert.ok(Array.isArray(snapshot.previews));
+ if(snapshot.refreshed_at_utc===null){
+  assert.equal(snapshot.previews.length,0);
+  return;
+ }
+ const generation=Date.parse(snapshot.refreshed_at_utc);
+ assert.ok(Number.isFinite(generation));
+ assert.match(snapshot.refreshed_at_utc,/(?:Z|[+-]\d{2}:\d{2})$/);
+ assert.equal(A.parse(snapshot,generation).length,snapshot.previews.length);
+}
+checkPublished(feed);
+checkPublished({...feed,refreshed_at_utc:null,previews:[]});
+assert.throws(()=>checkPublished({...feed,refreshed_at_utc:null}));
+assert.throws(()=>checkPublished({...feed,previews:[row,row]}));
+checkPublished(JSON.parse(fs.readFileSync("application-reference.json","utf8")));
 const page=fs.readFileSync("index.html","utf8");
 assert.ok(page.includes("...applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x))"));
 assert.ok(page.includes("application-detail.html?id="));

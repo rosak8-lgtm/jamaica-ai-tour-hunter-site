@@ -15,6 +15,7 @@ nav{background:#35194f;color:white;padding:18px max(18px,calc((100% - 920px)/2))
 <main><a href="./#offers">← Вернуться к поиску туров</a>
 <h1 id="heading">Проверяем выбранный вариант…</h1>
 <p id="status" role="status" aria-live="polite">Загружаем свежие подтверждения.</p>
+<p><button type="button" id="refresh" hidden>Обновить данные из каталога</button></p>
 <section id="details" hidden><h2>Параметры путешествия</h2><dl id="facts"></dl>
 <h2>Стоимость на момент наблюдения</h2><div class="price" id="price"></div>
 <p id="priceNote" class="note"></p>
@@ -45,10 +46,10 @@ function clear(message){
 function fact(key,value){const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=key;dd.textContent=value;$("facts").append(dt,dd);}
 function display(row){
  selected=row;$("heading").textContent=row.country+" · "+row.hotel;
- $("status").textContent="Свежая стоимость найдена. Для покупки требуется повторный расчёт.";
+ const pair=T.isTwoAdults(rooms);
+ $("status").textContent=pair?"В каталоге есть свежая цена за двух взрослых. Для покупки требуется повторный расчёт.":"Для выбранного состава туристов требуется отдельный расчёт.";
  $("facts").replaceChildren();
  for(const [key,value] of [["Вылет из",row.origin],["Курорт",row.resort],["Дата",row.depart_date],["Ночей",String(row.nights)],["Тип номера",row.room],["Туристы",T.description(rooms)]])fact(key,value);
- const pair=T.isTwoAdults(rooms);
  $("price").textContent=pair?new Intl.NumberFormat("ru-RU").format(row.price_reference_rub)+" ₽ за двух взрослых":"Требуется отдельный расчёт";
  $("priceNote").textContent=pair?"Цена с обязательными сборами на "+new Date(row.price_observed_at_utc).toLocaleString("ru-RU")+"; может измениться.":"Цена двух взрослых не переносится на другой состав туристов.";
  $("selection").value=["JAMAICA — выбранное путешествие",row.id,row.country+" · "+row.hotel,row.origin+" · "+row.depart_date+" · "+row.nights+" ноч.","Номер: "+row.room,T.description(rooms),"Необходимо повторно проверить стоимость и места. Заявка не отправлена."].join("\n");
@@ -57,12 +58,13 @@ function display(row){
 async function refresh(){
  if(loading)return;
  if(!/^pg_[a-f0-9]{24}$/.test(id)||!rooms){clear("Выберите тур и корректный состав туристов.");return;}
- loading=true;
+ loading=true;$("refresh").hidden=false;$("refresh").disabled=true;
  try{const row=(await R.load()).find(x=>x.id===id);
   if(row&&R.eligible(row))display(row);
   else clear("Свежего подтверждения нет. Вернитесь в поиск за актуальными предложениями.");
- }finally{loading=false;}
+ }finally{loading=false;$("refresh").disabled=false;}
 }
+$("refresh").addEventListener("click",refresh);
 $("copy").addEventListener("click",async()=>{
  if(!selected||!R.eligible(selected)){clear("Срок подтверждения истёк. Обновите поиск.");return;}
  try{await navigator.clipboard.writeText($("selection").value);$("copyStatus").textContent="Скопировано. Заявка не отправлена.";}

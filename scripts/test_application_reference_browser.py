@@ -46,13 +46,20 @@ def main():
             page.locator("#details").wait_for(state="visible")
             assert "120" in page.locator("#price").inner_text()
             assert "двух взрослых" in page.locator("#price").inner_text()
+            row["price_reference_rub"]=123450
+            page.locator("#refresh").click()
+            page.wait_for_function("document.getElementById('price').textContent.replace(/\\s/g,'').includes('123450')")
             page.goto(base+"application-detail.html?id="+row["id"]+"&adults=2&kids=1&rooms=2%3A6")
             page.locator("#details").wait_for(state="visible")
             assert page.locator("#price").inner_text()=="Требуется отдельный расчёт"
             feed["previews"]=[]
-            page.reload()
+            page.locator("#refresh").click()
             page.wait_for_function("document.getElementById('heading').textContent.includes('недоступен')")
             assert page.locator("#details").is_hidden()
+            feed["previews"]=[row]
+            page.locator("#refresh").click()
+            page.locator("#details").wait_for(state="visible")
+            assert page.locator("#price").inner_text()=="Требуется отдельный расчёт"
             browser.close()
     finally:server.shutdown();server.server_close()
     print("JAMAICA_V53_SECOND_SOURCE_BROWSER_PASS")
