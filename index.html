@@ -89,7 +89,11 @@
    <div class="field short"><label for="adults">Взрослых · номер 1</label><input id="adults" name="adults" type="number" min="1" max="12" value="2" required></div>
    <div class="field short"><label for="kids">Детей · номер 1</label><input id="kids" name="kids" type="number" min="0" max="10" value="0" required></div>
   </div>
-  <div id="liveDepartureChoices" hidden aria-label="Города со свежими турами" style="margin:10px 0 14px"></div>
+  <div id="liveDepartureChoices" hidden aria-label="Города со свежими турами" style="margin:10px 0 14px">
+   <p class="micro">Из выбранного города пока нет свежих туров. Выберите другой город вылета. Состав туристов сохранится.</p>
+   <div id="liveCityChoices" class="quickCountryChips"></div>
+   <details id="liveCityMore" hidden><summary>Ещё города вылета</summary><div class="quickCountryChips"></div></details>
+  </div>
   <section class="travelerBuilder" aria-label="Туристы и размещение по номерам">
    <div class="travelerIntro"><div><strong>Состав туристов по номерам</strong><span>Возраст каждого ребёнка указывается <b>на дату начала тура</b>.</span></div><span id="partySummary" aria-live="polite">2 взрослых · 1 номер</span></div>
    <div id="primaryChildAges" class="partyAges" aria-label="Возраст детей в номере 1"></div>
@@ -177,7 +181,9 @@
 <p id="budgetNotice" class="micro" role="status" aria-live="polite" hidden></p>
 <p id="visualProofNotice" class="micro" role="status" aria-live="polite">Проверяем актуальные варианты путешествий. Цена и наличие мест уточняются перед оформлением.</p>
 <p class="catalogBreadth" id="catalogBreadth" role="status" aria-live="polite">Загружаем направления с найденными турами…</p>
-<section id="otherOriginCountrySection" hidden aria-label="Свежие туры из других городов" style="margin:12px 0 16px"><strong>Свежие туры из других городов</strong><p class="micro">Выберите направление, чтобы изменить город вылета и показать его свежие туры. Состав туристов сохранится.</p><div id="otherOriginCountryChoices" class="quickCountryChips"></div></section>
+<section id="otherOriginCountrySection" hidden aria-label="Свежие туры из других городов" style="margin:12px 0 16px"><strong>Свежие туры из других городов</strong><p class="micro">Выберите направление, чтобы изменить город вылета и показать его свежие туры. Состав туристов сохранится.</p><div id="otherOriginCountryChoices" class="quickCountryChips"></div>
+ <details id="otherOriginCountryMore" hidden><summary>Ещё маршруты из других городов</summary><div class="quickCountryChips"></div></details>
+</section>
 <div class="quickCountryBar" aria-label="Выбор опубликованного направления">
  <span class="quickCountryIntro">Направления путешествий</span>
  <p id="quickCountriesHint" class="micro">Все свежие туры по странам: выбор ниже сбрасывает даты, ночи, отель, бюджет и избранное, но сохраняет город и состав туристов.</p>
@@ -1265,6 +1271,19 @@ function renderMarketplace(){
  $("marketNear").hidden=!near.length;$("marketEmpty").hidden=groups.length>0;
  $("marketEmpty").textContent=previewsLoaded?"Свежие варианты из выбранного города пока не получены. Ниже доступны другие направления и ранее проверенные даты.":"Загружаем витрину направлений…";
 }
+function renderRouteChoices(first,more,items,limit,makeButton){
+ const buttons=(entries)=>entries.map(makeButton);
+ first.replaceChildren(...buttons(items.slice(0,limit)));
+ more.hidden=items.length<=limit;
+ if(more.hidden)more.open=false;
+ const extra=more.querySelector("div");
+ function showExtra(){
+   if(more.open)extra.replaceChildren(...buttons(items.slice(limit)));
+   else extra.replaceChildren();
+ }
+ more.ontoggle=showExtra;
+ showExtra();
+}
 function renderTourPreviews(reset=true){
  const target=$("previewCards"),more=$("previewMore");
  if(reset){target.replaceChildren();previewVisible=0;renderMarketplace();}
@@ -1497,7 +1516,6 @@ function renderTourPreviews(reset=true){
  more.hidden=previewVisible>=list.length;
  const cityRows=verifiedRows().filter(x=>x.origin===$("departure").value);
  const departureChoices=$("liveDepartureChoices");
- departureChoices.replaceChildren();
  const coverage=new Map();
  const permittedCities=new Set([...$("departure").options].map(o=>o.value));
  for(const row of verifiedRows()){
@@ -1506,10 +1524,8 @@ function renderTourPreviews(reset=true){
    slot.count++;slot.countries.add(row.country);coverage.set(row.origin,slot);
  }
  departureChoices.hidden=!previewsLoaded||cityRows.length>0||coverage.size===0;
- if(!departureChoices.hidden){
-   departureChoices.append(el("p","micro","Из выбранного города пока нет свежих вариантов. Сейчас доступны другие города вылета. Выберите город, чтобы показать все его свежие туры; состав туристов сохранится."));
-   const choices=el("div","quickCountryChips");
-   for(const [city,slot] of [...coverage].sort((a,b)=>b[1].count-a[1].count||a[0].localeCompare(b[0],"ru")).slice(0,5)){
+ const cities=departureChoices.hidden?[]:[...coverage].sort((a,b)=>b[1].count-a[1].count||a[0].localeCompare(b[0],"ru"));
+ renderRouteChoices($("liveCityChoices"),$("liveCityMore"),cities,5,([city,slot])=>{
      const control=el("button","quickCountryChip liveDepartureChoice",city+" · "+slot.count.toLocaleString("ru-RU")+" вар. · "+slot.countries.size+" напр.");
      control.type="button";control.dataset.origin=city;
      control.addEventListener("click",()=>{
@@ -1519,10 +1535,8 @@ function renderTourPreviews(reset=true){
        try{window.JamaicaDepartureGeo.remember(localStorage,city,[...permittedCities]);}catch{}
        resetCatalogRestrictions();
      });
-     choices.append(control);
-   }
-   departureChoices.append(choices);
- }
+   return control;
+ });
  $("departureStatus").textContent=!previewsLoaded?"Проверяем текущий каталог…":
    cityRows.length?"Всего свежих вариантов из города (все страны и даты): "+cityRows.length.toLocaleString("ru-RU"):
    "Город в справочнике. Свежих проверенных туров пока нет.";
@@ -1530,8 +1544,7 @@ function renderTourPreviews(reset=true){
  const alternativeScopeChoices=$("otherOriginCountryChoices");
  const alternativeScopes=otherOriginCountryOptions(verifiedRows(),$("departure").value,permittedCities);
  alternativeScopeSection.hidden=!previewsLoaded||!alternativeScopes.length;
- alternativeScopeChoices.replaceChildren();
- for(const scope of alternativeScopes.slice(0,12)){
+ renderRouteChoices(alternativeScopeChoices,$("otherOriginCountryMore"),alternativeScopes,12,scope=>{
    const button=el("button","quickCountryChip",scope.origin+" → "+scope.country+" · "+scope.count.toLocaleString("ru-RU")+" вар.");
    button.type="button";
    button.addEventListener("click",()=>{
@@ -1541,8 +1554,8 @@ function renderTourPreviews(reset=true){
      try{window.JamaicaDepartureGeo.remember(localStorage,scope.origin,[...permittedCities]);}catch{}
      resetCatalogRestrictions(scope.country);
    });
-   alternativeScopeChoices.append(button);
- }
+   return button;
+ });
  const availableCountries=[...window.JamaicaCountryOffers.countryCounts(
    verifiedRows(),$("departure").value.trim()).keys()].sort(
      window.JamaicaCountryOffers.compareCountries);

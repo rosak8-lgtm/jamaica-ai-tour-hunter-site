@@ -9,6 +9,40 @@ from playwright.sync_api import sync_playwright
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args):pass
 
+def check_route_choices(browser, base, feed, row):
+    cities = ["Абакан", "Барнаул", "Екатеринбург", "Казань", "Москва", "Омск", "Сочи"]
+    countries = ["Турция", "Вьетнам"]
+    rows = [
+        dict(row, origin=city, country=country, id=f"pg_{2*i+j:024x}")
+        for i, city in enumerate(cities) for j, country in enumerate(countries)
+    ]
+    with browser.new_context() as context:
+        page = context.new_page()
+        page.route("**/application-reference.json", lambda route: route.fulfill(json=dict(feed, previews=rows)))
+        page.route("**/tour-visual-evidence.json", lambda route: route.fulfill(json={"entries":[]}))
+        page.goto(base, wait_until="domcontentloaded")
+        page.locator("#departure").select_option("Иркутск")
+        page.locator("#liveCityMore summary").wait_for()
+        assert page.locator("#liveCityChoices button").count() == 5
+        page.locator("#liveCityMore summary").click()
+        page.locator("#liveCityMore button").last.wait_for()
+        assert page.locator("#liveCityMore button").count() == 2
+        page.locator("#liveCityMore button[data-origin='Сочи']").click()
+        assert page.locator("#departure").input_value() == "Сочи"
+        page.locator("#departure").select_option("Иркутск")
+        page.locator("#otherOriginCountryMore summary").click()
+        tail = page.locator("#otherOriginCountryMore button")
+        tail.last.wait_for()
+        assert page.locator("#otherOriginCountryChoices button").count() == 12
+        assert tail.count() == 2
+        tail.filter(has_text="Сочи → Турция").click()
+        assert page.locator("#departure").input_value() == "Сочи"
+        assert page.locator("#destination").input_value() == "Турция"
+        assert page.locator("#adults").input_value() == "2"
+        page.locator("#previewCards [data-preview-id='pg_00000000000000000000000c']").wait_for()
+        assert page.locator("#otherOriginCountryMore").is_hidden()
+
+
 def main():
     now=datetime.now(timezone.utc)
     stamp=now.isoformat()
@@ -60,6 +94,7 @@ def main():
             page.locator("#refresh").click()
             page.locator("#details").wait_for(state="visible")
             assert page.locator("#price").inner_text()=="Требуется отдельный расчёт"
+            check_route_choices(browser, base, feed, row)
             browser.close()
     finally:server.shutdown();server.server_close()
     print("JAMAICA_V53_SECOND_SOURCE_BROWSER_PASS")
