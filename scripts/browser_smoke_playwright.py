@@ -129,8 +129,13 @@ def main():
                     page.goto(base+"preview.html?id="+rows[0]["id"],
                               wait_until="domcontentloaded")
                     page.wait_for_function(
-                        "()=>document.querySelector('#heading')?.textContent?.includes('не прошёл обязательные проверки')",
+                        "()=>document.querySelector('#heading')?.textContent?.includes('Цена выбранного тура требует обновления')",
                         timeout=12000)
+                    ensure(page.locator("#tripDetails").is_hidden() and
+                           page.locator("#checkoutAside").is_hidden() and
+                           page.locator("#quoteLink").is_hidden() and
+                           page.locator("#recoverySearch").is_visible(),
+                           "EXPIRED_PREVIEW_SHOWS_EMPTY_DETAILS_OR_CHECKOUT")
                     ensure(not page.locator("#quoteLink").get_attribute("href"),
                            "DIRECT_PREVIEW_URL_BYPASSED_VISUAL_GATE")
                     page.goto(base+"quote.html?preview="+rows[0]["id"]+

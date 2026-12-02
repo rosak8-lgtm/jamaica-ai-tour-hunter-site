@@ -36,19 +36,19 @@ function element() {
     removeAttribute(key) { delete this[key]; }
   };
 }
-async function openPage() {
+async function openPage(query = "?id=" + selected.id + "&adults=3", catalog = feed) {
   const nodes = new Map();
   const get = id => {
     if (!nodes.has(id)) nodes.set(id, element());
     return nodes.get(id);
   };
-  const documents = {"./tour-previews.json": feed, "./tour-visual-evidence.json": evidence,
+  const documents = {"./tour-previews.json": catalog, "./tour-visual-evidence.json": evidence,
     "./inquiry-config.json": {}, "./destination-directory.json": {}};
   let onTick;
   const sandbox = {Date: Clock, URLSearchParams, Intl, AbortSignal, window: {},
     document: {getElementById: get, createElement: element, createDocumentFragment: element,
       addEventListener() {}},
-    location: {search: "?id=" + selected.id + "&adults=3"},
+    location: {search: query},
     setInterval(callback) { onTick = callback; },
     fetch: async path => ({ok: Object.hasOwn(documents, path), json: async () => documents[path]})};
   sandbox.window = sandbox;
@@ -60,7 +60,14 @@ async function openPage() {
   const links = () => get("alternatives").children[0]?.children.filter(x => x.href) || [];
   return {get, links, tick: () => onTick()};
 }
+function checkLayout(view, current) {
+  assert.equal(view.get("tripDetails").hidden, !current);
+  assert.equal(view.get("checkoutAside").hidden, !current);
+  assert.equal(view.get("recoverySearch").hidden, current);
+  if (!current) assert.equal(view.get("quoteLink").href, undefined);
+}
 let view = await openPage();
+checkLayout(view, true);
 assert.match(view.get("heading").textContent, /Отель 1/);
 assert.deepEqual(view.links().map(x => x.href.split("&")[0]).sort(),
   [early, fresh].map(x => "preview.html?id=" + x.id).sort());
@@ -71,11 +78,13 @@ assert.equal(view.links().length, 1);
 assert.ok(view.links()[0].href.includes(fresh.id));
 now += 46000;
 view.tick();
+checkLayout(view, false);
 assert.equal(view.get("facts").children.length, 0);
 assert.equal(view.get("quoteLink").href, undefined);
 assert.equal(view.links().length, 1);
 assert.ok(view.links()[0].href.includes(fresh.id));
 view = await openPage();
+checkLayout(view, false);
 assert.equal(view.get("facts").children.length, 0);
 assert.equal(view.links().length, 1);
 assert.ok(view.links()[0].href.includes(fresh.id));
@@ -84,8 +93,17 @@ view = await openPage();
 assert.equal(view.links().length, 2);
 assert.ok(view.links().find(x => x.href.includes(moscow.id)).children.some(x => x.textContent.includes("Москва")));
 assert.ok(view.links().every(x => !x.href.includes(unchecked.id)));
+view = await openPage(undefined, {});
+checkLayout(view, false);
+assert.match(view.get("heading").textContent, /Не удалось загрузить/);
 evidence.entries = [];
 view = await openPage();
 assert.match(view.get("alternativesStatus").textContent, /нет данных/);
 assert.equal(view.links().length, 0);
+checkLayout(view, false);
+for (const query of ["?id=invalid", "?id=" + selected.id + "&adults=0"]) {
+  view = await openPage(query);
+  checkLayout(view, false);
+  assert.equal(view.get("alternativesSection").hidden, true);
+}
 console.log("JAMAICA_PREVIEW_EXPIRY_PASS");
