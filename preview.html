@@ -52,7 +52,7 @@ h1{font-size:clamp(29px,4vw,43px);line-height:1.12;margin:10px 0}h2{font-size:22
    <section class="card"><h2>Параметры поездки</h2><div class="grid" id="facts"></div></section>
    <section class="card"><h2>Отель и размещение</h2>
     <p class="sub" id="hotelInfo">Загружаем справочник гостиниц…</p>
-    <a class="btn secondary" id="hotelLink" href="./#hotels">Фотографии и описание отеля</a>
+    <a class="btn secondary" id="hotelLink">Фотографии и описание отеля</a>
    </section>
   </div>
   <aside class="selectionAside" aria-label="Проверка цены и оформление">
@@ -62,7 +62,7 @@ h1{font-size:clamp(29px,4vw,43px);line-height:1.12;margin:10px 0}h2{font-size:22
     <p class="sub">Даты и тип номера сохранены. Для оплаты необходима актуальная подтверждённая стоимость, места, договор и действующее бронирование.</p>
     <div id="customerInquiry" hidden></div>
     <div id="bookingStatus" class="notice">Сейчас предложение нельзя оплатить: подтверждённая котировка и бронирование ещё не подключены.</div>
-    <a class="btn" id="quoteLink" href="./#offers">Проверить стоимость и условия</a>
+    <a class="btn" id="quoteLink">Проверить стоимость и условия</a>
     <a class="btn secondary" href="./#offers">Выбрать другой вариант</a>
    </section>
   </aside>
@@ -76,6 +76,7 @@ h1{font-size:clamp(29px,4vw,43px);line-height:1.12;margin:10px 0}h2{font-size:22
 <script src="./scripts/visual-selection.js"></script>
 <script src="./scripts/public-visual-policy.js"></script>
 <script src="./scripts/traveler-party.js"></script>
+<script src="./scripts/country-offer-balance.js"></script>
 <script src="./scripts/preview-alternatives.js"></script>
 <script src="./scripts/customer-inquiry.js"></script>
 <script>
@@ -168,9 +169,19 @@ async function loadSelectedHotel(p){
   if(activeSelection===p&&window.JamaicaPublicVisualPolicy.eligible(p,selectedProofs))$("hotelInfo").textContent="Справочник отелей временно недоступен. Параметры выбранного тура показаны выше.";
  }
 }
-function showAlternatives(rows,p,done,total){
- const items=window.JamaicaPreviewAlternatives.choose(
-   window.JamaicaPublicVisualPolicy.filter(rows,selectedProofs),p);
+let alternativeBatch=null;
+let visibleAlternatives=[];
+function showAlternatives(){
+ if(!alternativeBatch)return;
+ const {rows,anchor,done,total,partial}=alternativeBatch;
+ const today=new Date().toISOString().slice(0,10);
+ const fresh=window.JamaicaPublicVisualPolicy.filter(rows,selectedProofs)
+   .filter(row=>row.id!==id&&row.depart_date>today);
+ const items=anchor?window.JamaicaPreviewAlternatives.choose(fresh,anchor):
+   window.JamaicaCountryOffers.interleaveCountries(fresh)
+     .slice(0,window.JamaicaPreviewAlternatives.MAX_CHOICES)
+     .map(row=>({row,kind:"available",label:"Другой вылет"}));
+ visibleAlternatives=items.map(item=>item.row);
  const fragment=document.createDocumentFragment();
  for(const item of items){
   const choice=item.row;
@@ -180,7 +191,7 @@ function showAlternatives(rows,p,done,total){
   link.href="preview.html?id="+encodeURIComponent(choice.id)+Travelers.suffix(rooms);
   add("span",item.label,link).className="alternativeCategory";
   add("strong",choice.country+" · "+choice.hotel,link);
-  add("div",choice.depart_date+" · "+choice.nights+" ночей · "+choice.room,link);
+  add("div",choice.origin+" · "+choice.depart_date+" · "+choice.nights+" ночей · "+choice.room,link);
   add("small",choice.status==="PREVIOUSLY_SEEN_NOT_RECHECKED"?
    "Найдено ранее · нужна новая цена":"Предварительный вариант · цена и места не подтверждены",link);
   fragment.append(link);
@@ -189,19 +200,28 @@ function showAlternatives(rows,p,done,total){
  $("alternativesStatus").textContent=done===total?
    "Проверены все опубликованные разделы: "+items.length+" вариантов для сравнения.":
    "Просматриваем полный каталог: "+done+" из "+total+" разделов.";
- if(done===total&&!items.length){
+ if(partial){
+  $("alternativesStatus").textContent="Загружена часть каталога. Показаны вылеты из доступных разделов.";
+ }else if(done===total&&!items.length){
   add("p","Других проверенных вариантов пока нет.",$("alternatives"));
  }
 }
 let selectedProofs=new Map();
 let activeSelection=null;
 void window.JamaicaCustomerInquiry.mount($("customerInquiry"),{getSelection:()=>activeSelection,rooms,isCurrent:row=>window.JamaicaPublicVisualPolicy.eligible(row,selectedProofs)&&row.depart_date>new Date().toISOString().slice(0,10)});
+function selectedIsCurrent(found){
+ if(found.bookable!==false||found.quote_verified!==false||
+    found.availability_verified!==false||found.flight_verified!==false)return false;
+ return found.depart_date>new Date().toISOString().slice(0,10)&&
+    window.JamaicaPublicVisualPolicy.eligible(found,selectedProofs);
+}
 function expireSelection(){
- if(!activeSelection||window.JamaicaPublicVisualPolicy.eligible(activeSelection,selectedProofs))return;
+ const today=new Date().toISOString().slice(0,10);
+ if(visibleAlternatives.some(row=>row.depart_date<=today||
+    !window.JamaicaPublicVisualPolicy.eligible(row,selectedProofs)))showAlternatives();
+ if(!activeSelection||selectedIsCurrent(activeSelection))return;
  activeSelection=null;
  $("facts").replaceChildren();
- $("alternatives").replaceChildren();
- $("alternativesStatus").textContent="Обновите поиск для просмотра свежих вариантов.";
  $("heading").textContent="Срок проверки тура истёк";
  $("subtitle").textContent="Выберите актуальный вариант в поиске.";
  $("visualDetailStatus").textContent="Требуется повторная проверка выбранного путешествия.";
@@ -213,22 +233,29 @@ function expireSelection(){
 setInterval(expireSelection,15000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")expireSelection();});
 async function init(){
- if(!/^p_[a-f0-9]{24}$/.test(id)){$("heading").textContent="Выберите путешествие в поиске";return;}
- if(!rooms){
-  $("heading").textContent="Неверно указан состав туристов";
-  $("quoteLink").removeAttribute("href");
+ if(!/^p_[a-f0-9]{24}$/.test(id)){
+  $("heading").textContent="Выберите путешествие в поиске";
+  $("alternativesStatus").textContent="Ссылка на тур неполная.";
   return;
  }
- let selected=null,invalid=false;
+ if(!rooms){
+  $("heading").textContent="Неверно указан состав туристов";
+  $("alternativesStatus").textContent="Выберите состав туристов в поиске.";
+  return;
+ }
+ let selected=null;
  // Only the first-party public catalogue is requested in parallel; no new supplier search.
  const rootRequest=fetch("./tour-previews.json",{cache:"no-store",signal:AbortSignal.timeout(12000)}).then(r=>r.ok?r.json():null).catch(()=>null);
  selectedProofs=await window.JamaicaPublicVisualPolicy.load();
  if(!selectedProofs.has(id)){
   $("heading").textContent="Тур не прошёл обязательные проверки";
-  $("subtitle").textContent="Срок актуальности этого варианта истёк. Вернитесь к поиску.";
-  $("visualDetailStatus").textContent="Непроверенная карточка снята с публикации. Вернитесь в поиск для выбора подходящего тура.";
-  $("quoteLink").removeAttribute("href");
-  return;
+  $("subtitle").textContent="Для выбранного тура требуется новая проверка.";
+  $("visualDetailStatus").textContent="Подтверждение по этой ссылке отсутствует.";
+  $("hotelInfo").textContent="Гостиница по этой ссылке не подтверждена.";
+  if(!selectedProofs.size){
+   $("alternativesStatus").textContent="Сейчас нет данных для показа проверенных вылетов.";
+   return;
+  }
  }
  try{
   const feed=await rootRequest;
@@ -240,47 +267,35 @@ async function init(){
    // Render detail immediately when encountered, then progressively improve
    // alternatives from the SAME verified catalog version in a single pass.
    await window.JamaicaCatalog.allPreviews(feed,(rows,done,total)=>{
-    if(invalid)return;
-    const found=selected||rows.find(x=>x.id===id);
-    if(!found)return;
-    if(!window.JamaicaPublicVisualPolicy.eligible(found,selectedProofs)){
-      invalid=true;
-      $("heading").textContent="Проверка этого тура отсутствует или устарела";
-      $("subtitle").textContent="Требуется новое подтверждение выбранного отеля, даты и номера.";
-      $("quoteLink").removeAttribute("href");
-      return;
-    }
-    if(!selected){
-     if(found.bookable!==false||found.quote_verified!==false||
-        found.availability_verified!==false||found.flight_verified!==false||
-        found.depart_date<=new Date().toISOString().slice(0,10)){
-      invalid=true;
-      $("heading").textContent="Вариант больше не актуален";
-      $("subtitle").textContent="Выберите другую дату или страну в поиске.";
-      $("quoteLink").removeAttribute("href");
-      return;
-     }
+    const found=selected||rows.find(row=>row.id===id);
+    if(!selected&&found&&selectedIsCurrent(found)){
      selected=found;
      activeSelection=found;
      showSelection(found,feed);
      visualForSelected(found);
      void loadSelectedHotel(found);
     }
-    showAlternatives(rows,selected,done,total);
+    if(found||done===total){
+     alternativeBatch={rows,anchor:found,done,total,partial:false};
+     showAlternatives();
+    }
    });
   }catch(error){
    // Never erase a selected hotel/date if only a later optional shard fails.
-   if(!selected)throw error;
-   $("alternativesStatus").textContent="Часть каталога временно недоступна. Показаны только уже загруженные предварительные варианты.";
+   if(!alternativeBatch)throw error;
+   alternativeBatch.partial=true;
+   showAlternatives();
   }
-  if(!selected&&!invalid){
+  if(!selected&&selectedProofs.has(id)){
    $("heading").textContent="Вариант больше не опубликован";
-   $("subtitle").textContent="Вернитесь в поиск и выберите новый тур.";
-   $("quoteLink").removeAttribute("href");
+   $("subtitle").textContent="Выберите другой вылет.";
+   $("visualDetailStatus").textContent="Выбранный тур сейчас недоступен.";
+   $("hotelInfo").textContent="Гостиница по этой ссылке не подтверждена.";
   }
  }catch(err){
   $("heading").textContent="Информация временно недоступна";
   $("subtitle").textContent="Не удалось загрузить актуальные данные путешествия.";
+  $("alternativesStatus").textContent="Не удалось загрузить проверенные вылеты.";
  }
 }
 
