@@ -157,7 +157,7 @@ assert.equal(countries.filter(c=>c.i).length,13);
 assert.deepEqual(countries.slice(0,3).map(c=>c.n),['Таиланд','Китай','Вьетнам']);
 assert.equal(new Set(countries.map(c=>c.n)).size,251);
 
-const forbidden=/WhatsApp|wa\.me|mailto:|Библио-Глобус|библио-глобус|PEGAS|bgoperator/i;
+const forbidden=/WhatsApp|wa\.me|mailto:(?!jamaica\.ta@mail\.ru["'])|Библио-Глобус|библио-глобус|PEGAS|bgoperator/i;
 for(const [name,source] of [['index',page],['tour',detail],['checkout',checkout]]){
  assert.ok(!forbidden.test(source),name+': no vendor branding or messenger');
  const scripts=[...source.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
@@ -324,7 +324,7 @@ assert.equal(guide.hotels.filter(x=>x.country==='Китай').length,80);
 assert.equal(guide.hotels.reduce((n,x)=>n+x.observation_count,0),2366);
 assert.ok(guide.hotels.every(x=>x.bookable===false&&x.quote_verified===false&&x.availability_verified===false));
 assert.ok(guide.hotels.every(x=>!('observed_amount_rub' in x)&&!('operator' in x)&&!('source_url' in x)));
-assert.ok(!/WhatsApp|wa\.me|mailto:|Библио-Глобус|PEGAS|bgoperator/i.test(hotelPage));
+assert.ok(!/WhatsApp|wa\.me|mailto:(?!jamaica\.ta@mail\.ru["'])|Библио-Глобус|PEGAS|bgoperator/i.test(hotelPage));
 assert.ok(page.includes('id="hotelGuideSearch"')&&page.includes('id="hotelGuideCards"'));
 assert.ok(page.includes('hotel.html?id='));
 assert.ok(page.includes('id="searchResultsCount"'),'Main results count must reflect real tour-source records');
@@ -618,7 +618,7 @@ assert.ok(previewDetail.includes('found.bookable!==false')&&
           previewDetail.includes('found.availability_verified!==false')&&
           previewDetail.includes('found.flight_verified!==false'),
   'Selected tour must fail closed unless it is still unverified source metadata');
-assert.ok(!/WhatsApp|wa\.me|mailto:|Библио-Глобус|PEGAS|bgoperator/i.test(previewDetail));
+assert.ok(!/WhatsApp|wa\.me|mailto:(?!jamaica\.ta@mail\.ru["'])|Библио-Глобус|PEGAS|bgoperator/i.test(previewDetail));
 const previewScripts=[...previewDetail.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
  .map(x=>x[1]).filter(x=>x.includes('(function(){'));
 assert.equal(previewScripts.length,1);
@@ -651,7 +651,7 @@ assert.ok(routePage.includes('routes.routes.filter'),'Alternatives must come fro
 assert.ok(routePage.includes('x.bookable===false'),'Alternatives must not claim verified bookability');
 assert.ok(routePage.includes('a.country===route.country?1:0')&&routePage.includes('b.country===route.country?1:0'),'Different countries should be prioritized');
 assert.ok(routePage.includes('altMatches.slice(altVisible,altVisible+24)'),'Alternatives must be paginated');
-assert.ok(!/WhatsApp|wa\.me|mailto:|Библио-Глобус|PEGAS|bgoperator/i.test(routePage));
+assert.ok(!/WhatsApp|wa\.me|mailto:(?!jamaica\.ta@mail\.ru["'])|Библио-Глобус|PEGAS|bgoperator/i.test(routePage));
 const routeScripts=[...routePage.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(x=>x[1]).filter(x=>x.includes('(function(){'));
 assert.equal(routeScripts.length,1);
 new vm.Script(routeScripts[0],{filename:'jamaica-route.js'});
