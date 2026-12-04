@@ -863,6 +863,35 @@ class Tests(unittest.TestCase):
         self.assertFalse(publisher.needs_publish(old,new,now=NOW+timedelta(minutes=5)))
         self.assertTrue(publisher.needs_publish(old,new,now=NOW+timedelta(minutes=31)))
 
+    def test_calendar_metadata_updates_without_tour_or_heartbeat_change(self):
+        old=feed();new=feed()
+        hints={"classification":"SOURCE_CALENDAR_ONLY_NOT_OFFERS","origin":"Иркутск",
+               "countries":[{"country":"Индия","observed_at_utc":NOW.isoformat(),
+                             "dates":[{"date":"2027-01-10","nights":[5,7]}]}]}
+        new["source_calendar_hints"]=hints
+        self.assertTrue(publisher.needs_publish(old,new,now=NOW))
+        import copy
+        unchanged=copy.deepcopy(new)
+        unchanged["refreshed_at_utc"]=(NOW+timedelta(minutes=1)).isoformat()
+        self.assertFalse(publisher.needs_publish(new,unchanged,now=NOW+timedelta(minutes=1)))
+        for field,value in (("nights",[5,9]),("date","2027-01-11")):
+            changed=copy.deepcopy(new)
+            changed["source_calendar_hints"]["countries"][0]["dates"][0][field]=value
+            self.assertTrue(publisher.needs_publish(new,changed,now=NOW))
+        refreshed=copy.deepcopy(new)
+        refreshed["source_calendar_hints"]["countries"][0]["observed_at_utc"]=(NOW+timedelta(minutes=1)).isoformat()
+        self.assertTrue(publisher.needs_publish(new,refreshed,now=NOW+timedelta(minutes=1)))
+        expired=copy.deepcopy(new)
+        expired["source_calendar_hints"]["countries"]=[]
+        self.assertTrue(publisher.needs_publish(new,expired,now=NOW))
+        self.assertTrue(publisher.needs_publish(new,old,now=NOW))
+
+    def test_search_coverage_only_change_triggers_publish(self):
+        old=feed();new=feed()
+        new["search_coverage"]={"classification":"SOURCE_SCAN_ONLY_NOT_OFFERS",
+                                "countries":[{"country":"Индия","source_rows_observed":10}]}
+        self.assertTrue(publisher.needs_publish(old,new,now=NOW))
+
     def test_reject_bookable_or_confirmed_without_real_supplier_verification(self):
         for change in (
             {"bookable":True},{"quote_verified":True},{"availability_verified":True}
