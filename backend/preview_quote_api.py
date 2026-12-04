@@ -7,9 +7,17 @@ and per-buyer quota. No credentials, booking/payment, or provider I/O here.
 """
 import json
 import re
-from backend.order_engine import BadOrder, NotAvailable
+from datetime import datetime, timezone, date
+from backend.order_engine import BadOrder, NotAvailable, valid_offer
 
 ROUTE = "/v1/preview-quotes"
+PRIVATE_ROUTE = re.compile(r"/v1/private-quotes/(tour_[A-Za-z0-9_-]{8,90})\Z")
+PRIVATE_FIELDS = ("id","origin","destination","hotel","room","depart_date","nights",
+    "adults","children","currency","total_rub","quote_verified","availability_verified",
+    "flights_out_green","flights_back_green","flight_pair_evidence_verified",
+    "price_scope_verified","total_two_verified","publish_approved","sale_policy",
+    "best_price_required","best_price_verified","hotel_status","hotel_on_request_accepted",
+    "quote_verified_at","expires_at")
 ORIGIN = "https://rosak8-lgtm.github.io"
 MAX_BODY = 2048
 ID = re.compile(r"p_[a-f0-9]{24}\Z")
@@ -29,7 +37,7 @@ def unique_object(pairs):
         obj[k]=v
     return obj
 
-def create_app(engine, authenticate, permit, *, enabled=False):
+def create_app(engine, authenticate, permit, *, enabled=False, quote_lookup=None):
     """authenticate(token)-> verified buyer ID or None.
     permit(buyer_id, preview_id)-> context manager, raises RateHold if denied.
     Permit MUST atomically reserve permitted provider work across all workers
@@ -40,6 +48,8 @@ def create_app(engine, authenticate, permit, *, enabled=False):
         raise ValueError("AUTH_AND_SHARED_PERMIT_REQUIRED")
     if not callable(getattr(engine,"get_authoritative_quote",None)):
         raise ValueError("QUOTE_ENGINE_REQUIRED")
+    if quote_lookup is not None and not callable(quote_lookup):
+        raise ValueError("QUOTE_LOOKUP_INVALID")
     def app(env, start_response):
         origin_ok=env.get("HTTP_ORIGIN")==ORIGIN
         def answer(code, data=None):
@@ -48,17 +58,19 @@ def create_app(engine, authenticate, permit, *, enabled=False):
                      ("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),("Vary","Origin")]
             if origin_ok:
                 headers.extend([("Access-Control-Allow-Origin",ORIGIN),
-                    ("Access-Control-Allow-Methods","POST, OPTIONS"),
+                    ("Access-Control-Allow-Methods","GET, POST, OPTIONS"),
                     ("Access-Control-Allow-Headers","Authorization, Content-Type")])
             start_response(code,headers)
             return [raw]
-        if env.get("PATH_INFO")!=ROUTE or env.get("QUERY_STRING"):
+        path=env.get("PATH_INFO","")
+        private=PRIVATE_ROUTE.fullmatch(path) if isinstance(path,str) else None
+        if (path!=ROUTE and not private) or env.get("QUERY_STRING"):
             return answer("404 Not Found",{"error":"NOT_FOUND"})
         if not origin_ok:
             return answer("403 Forbidden",{"error":"ORIGIN_DENIED"})
         if env.get("REQUEST_METHOD")=="OPTIONS":
             return answer("204 No Content")
-        if env.get("REQUEST_METHOD")!="POST":
+        if env.get("REQUEST_METHOD")!=("GET" if private else "POST"):
             return answer("405 Method Not Allowed",{"error":"METHOD_NOT_ALLOWED"})
         if enabled is not True:
             return answer("503 Service Unavailable",{"error":"QUOTE_DISABLED"})
@@ -71,6 +83,25 @@ def create_app(engine, authenticate, permit, *, enabled=False):
             return answer("503 Service Unavailable",{"error":"AUTH_UNAVAILABLE"})
         if not isinstance(buyer,str) or not ACTOR.fullmatch(buyer):
             return answer("401 Unauthorized",{"error":"AUTH_REQUIRED"})
+        if private:
+            if quote_lookup is None:
+                return answer("503 Service Unavailable",{"error":"QUOTE_LOOKUP_DISABLED"})
+            try:
+                offer=quote_lookup(private.group(1),buyer)
+                now=datetime.now(timezone.utc)
+                if (not isinstance(offer,dict) or offer.get("buyer_id")!=buyer or
+                    offer.get("id")!=private.group(1) or not valid_offer(offer,now) or
+                    offer.get("currency")!="RUB" or offer["total_rub"]>100_000_000 or
+                    date.fromisoformat(offer["depart_date"])<=now.date() or
+                    offer.get("hotel_status") not in ("IN_STOCK","ON_REQUEST") or
+                    (offer["hotel_status"]=="ON_REQUEST" and offer.get("hotel_on_request_accepted") is not True)):
+                    return answer("404 Not Found",{"error":"QUOTE_NOT_FOUND"})
+                public={k:offer[k] for k in PRIVATE_FIELDS}
+                return answer("200 OK",{"offer":public})
+            except (ValueError,KeyError,TypeError,AttributeError):
+                return answer("404 Not Found",{"error":"QUOTE_NOT_FOUND"})
+            except Exception:
+                return answer("503 Service Unavailable",{"error":"QUOTE_TEMPORARILY_UNAVAILABLE"})
         if env.get("HTTP_TRANSFER_ENCODING") or env.get("CONTENT_TYPE","").split(";")[0].strip().lower()!="application/json":
             return answer("415 Unsupported Media Type",{"error":"JSON_REQUIRED"})
         size=env.get("CONTENT_LENGTH","")

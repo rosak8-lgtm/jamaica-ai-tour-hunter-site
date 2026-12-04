@@ -996,8 +996,14 @@ def publish(env):
     log("JAMAICA_OTHER_COUNTRIES_PROBED",new.get("source_scope",{}).get("other_countries_probed_this_cycle","UNKNOWN"))
     log("JAMAICA_DISCOVERED_EXTRA_COUNTRIES",promoted)
     log("JAMAICA_PUBLIC_PREVIEWS_TRUNCATED",new.get("truncated_to_public_limit",False))
+    # Legacy source counters retained for existing health consumers. Actual
+    # published route coverage includes additional admitted city/country pairs.
     log("JAMAICA_ORACLE_COUNTRY_COUNT",len({x["country"] for x in new["previews"]}))
     log("JAMAICA_ORACLE_TOUR_COUNT",count)
+    log("JAMAICA_PUBLIC_COUNTRY_COUNT",len({x["country"] for x in published["previews"]}))
+    log("JAMAICA_PUBLIC_ORIGIN_COUNT",len({x["origin"] for x in published["previews"]}))
+    log("JAMAICA_PUBLIC_ROUTE_COUNT",len({(x["origin"],x["country"]) for x in published["previews"]}))
+    log("JAMAICA_PUBLIC_SCOPED_COUNT",len(scoped_ids))
     log("JAMAICA_PUBLIC_SHARD_COUNT",len(public_chunks))
     log("JAMAICA_RECENT_UNRECHECKED_PREVIEWS",
         new["source_scope"]["last_24h_unrechecked_previews"])
