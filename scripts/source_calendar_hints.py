@@ -51,21 +51,47 @@ def project(x,cid,attempt,now):
     return {"country":TARGETS[cid],"observed_at_utc":ts.isoformat(),
             "dates":[r for r in rows if r["nights"]]}
 
-def collect(state_path,directory,read,now):
+def collect(state_path,directory,read,now,*,diagnostics=None):
     out={"classification":CLASSIFICATION,"origin":"Иркутск","countries":[]}
+    reasons={}
+    pending={}
     try:
         state=read(state_path,1_000_000)
         attempts=state["v140_calendar_attempts"]
-        if state.get("schema")!="jamaica.site-bot.v1" or not isinstance(attempts,dict):return out
+        if state.get("schema")!="jamaica.site-bot.v1" or not isinstance(attempts,dict):
+            raise ValueError("STATE_SCHEMA")
         known={x.get("name") for x in directory["countries"] if isinstance(x,dict)}
         for cid,name in TARGETS.items():
-            if name not in known:continue
+            if name not in known:
+                reasons[name]="NOT_IN_DIRECTORY";continue
+            attempt=attempts.get(cid)
+            if not isinstance(attempt,dict):
+                reasons[name]="NO_ATTEMPT";continue
+            if attempt.get("ok") is not True:
+                reasons[name]="ATTEMPT_NOT_SUCCESSFUL";continue
             try:
-                row=project(read(state_path.parent/f"api-calendar-v140-{cid}.json",8_000_000),cid,attempts[cid],now)
-                if row["dates"]:out["countries"].append(row)
-            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):continue
-        # Concurrent updates cannot be presented as a consistent snapshot.
-        if read(state_path,1_000_000).get("v140_calendar_attempts")!=attempts:
-            out["countries"]=[]
-    except (OSError,ValueError,TypeError,KeyError,AttributeError):out["countries"]=[]
+                row=project(read(state_path.parent/f"api-calendar-v140-{cid}.json",8_000_000),cid,attempt,now)
+                if row["dates"]:
+                    pending[cid]=row
+                    reasons[name]="FRESH"
+                else:reasons[name]="NO_FUTURE_DATES"
+            except FileNotFoundError:reasons[name]="MISSING_CALENDAR"
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError) as exc:
+                code=str(exc) if isinstance(exc,ValueError) else ""
+                reasons[name]=code if code in {"SCOPE","STAMP","STALE_OR_UNLINKED","SHAPE","NIGHTS","DATE","LIST_SCOPE","LIST_MISMATCH"} else "INVALID_CALENDAR"
+        # A change to one country's attempt invalidates only that country's
+        # projection. Still fail closed if the state cannot be verified.
+        latest=read(state_path,1_000_000)
+        current=latest.get("v140_calendar_attempts")
+        if latest.get("schema")!="jamaica.site-bot.v1" or not isinstance(current,dict):
+            raise ValueError("STATE_SCHEMA")
+        for cid,row in pending.items():
+            if current.get(cid)==attempts.get(cid):
+                out["countries"].append(row)
+            else:reasons[TARGETS[cid]]="ATTEMPT_CHANGED"
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        out["countries"]=[]
+        reasons={name:"STATE_OR_DIRECTORY_HOLD" for name in TARGETS.values()}
+    if diagnostics is not None:
+        diagnostics.update(reasons)
     return out
