@@ -72,6 +72,7 @@ function ruNoun(n,one,few,many){
 }
 function partyLabel(){return Travelers.label(rooms);}
 let selected=null,config=null,quoteResult=null,auth="";
+let quoteBusy=false,liveExpiry=null,liveUntil=0;
 let catalogPriceExpiry=null,catalogPriceUntil=0;
 const catalogButton=$("refreshCatalogPrice");
 function renderCatalogPrice(row,proofs){
@@ -114,6 +115,18 @@ catalogButton.addEventListener("click",async()=>{
  }finally{catalogButton.disabled=false;}
 });
 function notice(s){$("quoteNotice").textContent=s;}
+function clearLiveResult(){
+ clearTimeout(liveExpiry);liveUntil=0;quoteResult=null;
+ $("quoteResult").classList.add("hide");$("priceOnlyResult").classList.add("hide");
+ $("contractButton").disabled=true;
+}
+function expireLiveAt(expiry){
+ liveUntil=expiry;liveExpiry=setTimeout(()=>{clearLiveResult();notice("Срок расчёта истёк. Запустите новую автоматическую проверку.");},Math.max(0,expiry-Date.now()));
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&liveUntil&&Date.now()>=liveUntil){clearLiveResult();notice("Срок расчёта истёк. Запустите новую автоматическую проверку.");}});
+function cfgQuoteReady(c){
+ try{const u=new URL(c.api_base_url);return c.schema==="jamaica.checkout-config.v1"&&c.authoritative_quote_checks_enabled===true&&c.auth_api_enabled===true&&u.protocol==="https:"&&!u.username&&!u.password&&!u.search&&!u.hash;}catch{return false;}
+}
 function cfgPriceReady(c){
  try{
   if(!c||c.schema!=="jamaica.checkout-config.v1"||
@@ -177,8 +190,9 @@ async function init(){
   config=await configRequest;
   try{auth=sessionStorage.getItem("jamaica_auth_token")||"";}catch{auth="";}
   const canBook=supportedParty&&cfgReady(config);
+  const canQuote=supportedParty&&(cfgQuoteReady(config)||canBook);
   const canPrice=cfgPriceReady(config);
-  if(!canBook&&!canPrice){
+  if(!canQuote&&!canPrice){
     notice("Состав туристов сохранён: "+Travelers.description(rooms)+
       (supportedParty?". Окончательный расчёт и бронирование сейчас недоступны.":
        ". Для этих номеров и возрастов требуется индивидуальный расчёт. Бронирование сейчас недоступно."));
@@ -190,9 +204,9 @@ async function init(){
     return;
   }
   $("checkQuote").disabled=false;
-  if(canBook){
-    $("onRequestTerms").hidden=false;
-    notice("Можно запросить окончательный расчёт № 1. Это ещё не бронирование.");
+  if(canQuote){
+    $("onRequestTerms").hidden=!canBook;
+    notice("Можно автоматически проверить полную цену, рейсы и гостиницу. Это ещё не бронирование.");
   }else{
     $("checkQuote").textContent="Проверить стоимость всего состава";
     notice("Для "+partyLabel()+" доступен запрос предварительной цены через защищённый сервер. "+
@@ -215,89 +229,51 @@ $("copySelection").addEventListener("click",async()=>{
  }
 });
 $("checkQuote").addEventListener("click",async()=>{
- if(!selected||auth.length<32)return;
- const currentProofs=await window.JamaicaPublicVisualPolicy.load();
- if(!window.JamaicaPublicVisualPolicy.eligible(selected,currentProofs)){
-  notice("Срок актуальности варианта истёк. Необходимо обновить поиск.");
-  $("checkQuote").disabled=true;
-  return;
- }
- const canBook=supportedParty&&cfgReady(config);
- const canPrice=cfgPriceReady(config);
- if(!canBook&&!canPrice)return;
- $("checkQuote").disabled=true;
- $("quoteResult").classList.add("hide");
- $("priceOnlyResult").classList.add("hide");
- if(!canBook){
-  notice("Запрашиваем цену всего состава, не создавая бронь…");
-  try{
-   const apiUrl=new URL(config.api_base_url).href;
-   const apiBase=apiUrl.endsWith("/")?apiUrl.slice(0,-1):apiUrl;
-   const response=await fetch(apiBase+"/v1/party-price-checks",{
-    method:"POST",credentials:"omit",cache:"no-store",
-    headers:{"Content-Type":"application/json","Authorization":"Bearer "+auth},
-    body:JSON.stringify({preview_id:selected.id,rooms:rooms})
-   });
-   if(!response.ok)throw Error("PARTY_PRICE_UNAVAILABLE");
-   const res=await response.json();
-   const expiry=Date.parse(res.expires_at);
-   const now=Date.now();
-   if(res.status!=="PRICE_ONLY_NOT_BOOKABLE"||
-      res.source_preview_id!==selected.id||
-      res.currency!=="RUB"||
-      res.groups_requested!==rooms.length||
-      res.supplier_total_scope!=="WHOLE_TOUR"||
-      res.supplier_price_readonly!==true||
-      !Number.isSafeInteger(res.total_rub)||res.total_rub<=0||res.total_rub>100000000||
-      res.quote_verified!==false||res.availability_verified!==false||
-      res.flight_verified!==false||res.best_price_verified!==false||
-      res.bookable!==false||res.booked!==false||res.payment_enabled!==false||
-      !Number.isFinite(expiry)||expiry<=now||expiry>now+10*60*1000||
-      typeof res.expires_at!=="string"||
-      !/(Z|[+-]\d\d:\d\d)$/.test(res.expires_at))
-      throw Error("INVALID_PRICE_ONLY_RESPONSE");
-   $("priceOnlyValue").textContent=new Intl.NumberFormat("ru-RU").format(res.total_rub)+
-     " ₽ за весь состав";
-   $("priceOnlyTerms").textContent=Travelers.description(rooms)+
-     ". Расчёт действителен до "+res.expires_at+
-     ". Наличие всех номеров и обоих рейсов проверяется отдельно.";
-   $("priceOnlyResult").classList.remove("hide");
-   notice("Предварительная цена получена для "+partyLabel()+
-     ". Бронь, договор и оплата не созданы.");
-  }catch(e){
-   notice("Точная цена всего состава пока недоступна: сервер не подтвердил расчёт, "+
-     "параметры или актуальность тарифа. Цена за двух взрослых не подставляется. "+
-     "Бронирование и оплата не выполняются.");
-  }finally{$("checkQuote").disabled=false;}
-  return;
- }
- notice("Сверяем цену, оба направления перелёта, гостиницу и статус стоп-продажи…");
+ if(quoteBusy||$("checkQuote").disabled||!selected||auth.length<32)return;
+ quoteBusy=true;let retry=false;
+ $("checkQuote").disabled=true;clearLiveResult();
  try{
-  const response=await fetch(new URL(config.api_base_url).href.replace(/\/$/,"")+"/v1/preview-quotes",{
-   method:"POST",credentials:"omit",headers:{"Content-Type":"application/json",
-     "Authorization":"Bearer "+auth},
-   body:JSON.stringify({preview_id:selected.id,adults:adults,children:kids,
-     on_request_accepted:$("onRequestAccept").checked})});
+  const currentProofs=await window.JamaicaPublicVisualPolicy.load();
+  if(!window.JamaicaPublicVisualPolicy.eligible(selected,currentProofs)){
+   notice("Срок актуальности варианта истёк. Необходимо обновить поиск.");return;
+  }
+  const canBook=supportedParty&&cfgReady(config);
+  const canQuote=supportedParty&&(cfgQuoteReady(config)||canBook);
+  const canPrice=cfgPriceReady(config);
+  if(!canQuote&&!canPrice)return;
+  retry=true;
+  const apiBase=new URL(config.api_base_url).href.replace(/\/$/,"");
+  const opts={method:"POST",credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(45000),headers:{"Content-Type":"application/json","Authorization":"Bearer "+auth}};
+  if(!canQuote){
+   notice("Запрашиваем цену всего состава, не создавая бронь…");
+   const response=await fetch(apiBase+"/v1/party-price-checks",{...opts,body:JSON.stringify({preview_id:selected.id,rooms:rooms})});
+   if(!response.ok)throw Error("PARTY_PRICE_UNAVAILABLE");
+   const res=await response.json(),expiry=Date.parse(res.expires_at),now=Date.now();
+   if(res.status!=="PRICE_ONLY_NOT_BOOKABLE"||res.source_preview_id!==selected.id||res.currency!=="RUB"||res.groups_requested!==rooms.length||res.supplier_total_scope!=="WHOLE_TOUR"||res.supplier_price_readonly!==true||!Number.isSafeInteger(res.total_rub)||res.total_rub<=0||res.total_rub>100000000||res.quote_verified!==false||res.availability_verified!==false||res.flight_verified!==false||res.best_price_verified!==false||res.bookable!==false||res.booked!==false||res.payment_enabled!==false||!Number.isFinite(expiry)||expiry<=now||expiry>now+600000||typeof res.expires_at!=="string"||!/(Z|[+-]\d\d:\d\d)$/.test(res.expires_at))throw Error("INVALID_PRICE_ONLY_RESPONSE");
+   $("priceOnlyValue").textContent=new Intl.NumberFormat("ru-RU").format(res.total_rub)+" ₽ за весь состав";
+   $("priceOnlyTerms").textContent=Travelers.description(rooms)+". Расчёт действителен до "+res.expires_at+". Наличие всех номеров и обоих рейсов проверяется отдельно.";
+   $("priceOnlyResult").classList.remove("hide");expireLiveAt(expiry);
+   notice("Предварительная цена получена для "+partyLabel()+". Бронь, договор и оплата не созданы.");
+   return;
+  }
+  notice("Сверяем цену, оба направления перелёта, гостиницу и статус стоп-продажи…");
+  const response=await fetch(apiBase+"/v1/preview-quotes",{...opts,body:JSON.stringify({preview_id:selected.id,adults:adults,children:kids,on_request_accepted:canBook&&$("onRequestAccept").checked})});
   if(!response.ok)throw Error("QUOTE_UNAVAILABLE");
-  const res=await response.json();
-  if(res.status!=="QUOTE_READY"||res.source_preview_id!==selected.id||
-     !/^[A-Za-z0-9_-]{8,100}$/.test(res.offer_id||"")||
-     res.currency!=="RUB"||!Number.isSafeInteger(res.total_rub)||res.total_rub<=0||
-     !["IN_STOCK","ON_REQUEST"].includes(res.hotel_status)||
-     (res.hotel_status==="ON_REQUEST"&&!$("onRequestAccept").checked)||
-     Date.parse(res.expires_at)<=Date.now())throw Error("INVALID_QUOTE");
+  const res=await response.json(),expiry=Date.parse(res.expires_at),now=Date.now();
+  if(res.status!=="QUOTE_READY"||res.booked!==false||res.contract_required!==true||res.source_preview_id!==selected.id||!/^[A-Za-z0-9_-]{8,100}$/.test(res.offer_id||"")||res.currency!=="RUB"||!Number.isSafeInteger(res.total_rub)||res.total_rub<=0||res.total_rub>100000000||!["IN_STOCK","ON_REQUEST"].includes(res.hotel_status)||(res.hotel_status==="ON_REQUEST"&&(!canBook||!$("onRequestAccept").checked))||!Number.isFinite(expiry)||expiry<=now||expiry>now+600000||typeof res.expires_at!=="string"||!/(Z|[+-]\d\d:\d\d)$/.test(res.expires_at))throw Error("INVALID_QUOTE");
   quoteResult=res;
   $("quotedPrice").textContent=new Intl.NumberFormat("ru-RU").format(res.total_rub)+" ₽ за двух взрослых";
-  $("quotedTerms").textContent="Отель: "+(res.hotel_status==="ON_REQUEST"?"под запрос":"в наличии")+
-    ". Котировка действует до "+res.expires_at+
-    ". Договор должен быть подписан до оплаты. Перед оплатой и после её подтверждения цена будет проверена ещё раз.";
-  $("quoteResult").classList.remove("hide");
-  notice("Цена № 1 получена. Тур ещё не оплачен и не забронирован.");
- }catch(e){notice("Не удалось получить достоверную цену, места и статус гостиницы. Договор и оплата пока недоступны.");}
- finally{$("checkQuote").disabled=false;}
+  $("quotedTerms").textContent="Отель: "+(res.hotel_status==="ON_REQUEST"?"под запрос":"в наличии")+". Котировка действует до "+res.expires_at+". Перед договором и оплатой потребуется повторная проверка.";
+  $("contractButton").hidden=!canBook;$("contractButton").disabled=!canBook;
+  $("quoteResult").classList.remove("hide");expireLiveAt(expiry);
+  notice(canBook?"Цена № 1 получена. Тур ещё не оплачен и не забронирован.":"Цена и наличие проверены сервером. Договор и оплата пока не подключены.");
+ }catch(e){
+  clearLiveResult();
+  notice("Точная цена всего состава пока недоступна: сервер не подтвердил расчёт, параметры или актуальность тарифа. Бронирование и оплата не выполняются.");
+ }finally{quoteBusy=false;$("checkQuote").disabled=!retry;}
 });
 $("contractButton").addEventListener("click",()=>{
- if(!quoteResult||Date.parse(quoteResult.expires_at)<=Date.now()){
+ if(!supportedParty||!cfgReady(config)||!quoteResult||Date.parse(quoteResult.expires_at)<=Date.now()){
   notice("Котировка устарела. Рассчитайте цену заново.");return;
  }
  location.assign("checkout.html?quote="+encodeURIComponent(quoteResult.offer_id));
