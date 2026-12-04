@@ -35,6 +35,7 @@ import site_bot_price_overlay as browser_price
 import catalog_property_identity as identity
 import recent_checked_dates as checked_dates
 import recent_checked_hotels as checked_hotels
+import source_calendar_hints
 from scripts import bg_scoped_publisher_bridge as scoped_bridge
 
 REPOSITORY = "git@github.com:rosak8-lgtm/jamaica-ai-tour-hunter-site.git"
@@ -979,6 +980,8 @@ def publish(env):
     hotel_history=checked_hotels.build(previous_hotels,published["previews"],visual_public,hotel_index,now=datetime.now(timezone.utc))
     hotel_history_changed=hotel_history!=previous_hotels
     log("JAMAICA_HISTORICAL_HOTELS_V114",len(hotel_history["rows"]))
+    published["source_calendar_hints"]=source_calendar_hints.collect(BOT_STATE,directory,read_owner_json,datetime.now(timezone.utc))
+    log("JAMAICA_SOURCE_CALENDAR_HINT_COUNTRIES",len(published["source_calendar_hints"]["countries"]))
     public_root,public_chunks=make_sharded_catalog(published)
     validate(public_root,directory,allow_empty=True,allow_browser_prices=True,scoped_ids=scoped_ids)
     log("JAMAICA_PUBLIC_VISUALLY_VERIFIED_TOURS",len(published["previews"]))
