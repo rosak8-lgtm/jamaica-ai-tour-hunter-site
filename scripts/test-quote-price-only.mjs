@@ -209,3 +209,24 @@ console.log("JAMAICA_NO_SEND_SELECTION_COPY_PASS");
  assert.equal(family.requests.length,2);
 }
 console.log("JAMAICA exact catalog price, refresh, expiry and party isolation: PASS");
+
+{
+ const adults=[{adults:2,child_ages:[]}];
+ const onlyQuote={...config,price_checks_enabled:false,private_price_api_enabled:false,authoritative_quote_checks_enabled:true};
+ const reply={status:"QUOTE_READY",source_preview_id:previewId,offer_id:"tour_test_12345",currency:"RUB",total_rub:123456,hotel_status:"IN_STOCK",expires_at:new Date(Date.now()+180000).toISOString(),booked:false,contract_required:true};
+ const v=setup(adults,onlyQuote,reply);
+ await tick();
+ assert.equal(v.els.checkQuote.disabled,false);
+ await Promise.all([v.els.checkQuote.listeners.click(),v.els.checkQuote.listeners.click()]);
+ assert.equal(v.requests.filter(x=>x.url.endsWith("/v1/preview-quotes")).length,1);
+ assert.equal(v.els.quoteResult.classList.contains("hide"),false);
+ assert.equal(v.els.contractButton.disabled,true);
+ assert.equal(v.els.contractButton.hidden,true);
+ assert.equal(v.els.priceOnlyResult.classList.contains("hide"),true);
+ [...v.timers.values()].find(x=>x.delay<200000).fn();
+ assert.equal(v.els.quoteResult.classList.contains("hide"),true);
+ for(const bad of [{booked:true},{contract_required:false},{hotel_status:"ON_REQUEST"},{expires_at:"bad"},{expires_at:new Date(Date.now()+700000).toISOString()}]){
+  const w=setup(adults,onlyQuote,{...reply,...bad});await tick();await w.els.checkQuote.listeners.click();assert.equal(w.els.quoteResult.classList.contains("hide"),true);
+ }
+}
+console.log("JAMAICA_S07_AUTHORITATIVE_QUOTE_WITHOUT_PAYMENT_PASS");
