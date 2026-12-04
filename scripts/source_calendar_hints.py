@@ -2,6 +2,7 @@
 from datetime import date,datetime,timedelta,timezone
 from zoneinfo import ZoneInfo
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 import re
 
 TARGETS={"100420695633":"Абхазия","100410000047":"Египет","100410839865":"Индия",
@@ -61,6 +62,7 @@ def collect(state_path,directory,read,now,*,diagnostics=None):
         if state.get("schema")!="jamaica.site-bot.v1" or not isinstance(attempts,dict):
             raise ValueError("STATE_SCHEMA")
         known={x.get("name") for x in directory["countries"] if isinstance(x,dict)}
+        jobs=[]
         for cid,name in TARGETS.items():
             if name not in known:
                 reasons[name]="NOT_IN_DIRECTORY";continue
@@ -69,16 +71,27 @@ def collect(state_path,directory,read,now,*,diagnostics=None):
                 reasons[name]="NO_ATTEMPT";continue
             if attempt.get("ok") is not True:
                 reasons[name]="ATTEMPT_NOT_SUCCESSFUL";continue
+            jobs.append((cid,name,dict(attempt)))
+
+        def read_calendar(job):
+            cid,name,attempt=job
             try:
                 row=project(read(state_path.parent/f"api-calendar-v140-{cid}.json",8_000_000),cid,attempt,now)
-                if row["dates"]:
-                    pending[cid]=row
-                    reasons[name]="FRESH"
-                else:reasons[name]="NO_FUTURE_DATES"
-            except FileNotFoundError:reasons[name]="MISSING_CALENDAR"
+                return cid,name,"FRESH" if row["dates"] else "NO_FUTURE_DATES",row
+            except FileNotFoundError:return cid,name,"MISSING_CALENDAR",None
             except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError) as exc:
                 code=str(exc) if isinstance(exc,ValueError) else ""
-                reasons[name]=code if code in {"SCOPE","STAMP","STALE_OR_UNLINKED","SHAPE","NIGHTS","DATE","LIST_SCOPE","LIST_MISMATCH"} else "INVALID_CALENDAR"
+                reason=code if code in {"SCOPE","STAMP","STALE_OR_UNLINKED","SHAPE","NIGHTS","DATE","LIST_SCOPE","LIST_MISMATCH"} else "INVALID_CALENDAR"
+                return cid,name,reason,None
+
+        # Parallel local reads only. No supplier calls, no writes or new
+        # operator sessions. Three workers bound raw in-flight reads to 24 MB.
+        # executor.map preserves target order irrespective of completion order.
+        if jobs:
+            with ThreadPoolExecutor(max_workers=min(3,len(jobs))) as pool:
+                for cid,name,reason,row in pool.map(read_calendar,jobs):
+                    reasons[name]=reason
+                    if reason=="FRESH":pending[cid]=row
         # A change to one country's attempt invalidates only that country's
         # projection. Still fail closed if the state cannot be verified.
         latest=read(state_path,1_000_000)
