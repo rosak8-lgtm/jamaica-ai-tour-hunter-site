@@ -301,6 +301,10 @@ def comparable(feed):
         "total_published_previews":feed.get("total_published_previews",len(feed.get("previews",[]))),
         "truncated_to_public_limit":feed.get("truncated_to_public_limit"),
         "countries_status":feed.get("countries_status"),
+        # Calendar observation timestamps are evidence freshness, not heartbeat.
+        # Publish additions, changes, fresh observations and expiry/removal.
+        "source_calendar_hints":feed.get("source_calendar_hints"),
+        "search_coverage":feed.get("search_coverage"),
     }
 
 def needs_publish(previous,current,*,now=None):
