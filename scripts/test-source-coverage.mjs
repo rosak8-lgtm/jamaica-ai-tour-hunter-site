@@ -62,3 +62,7 @@ assert.equal(india.calendar_dates[0].nights[0],5);
 hinted.source_calendar_hints.countries[0].observed_at_utc=new Date(Date.now()-3*3600000).toISOString();
 assert.ok(!parse(hinted).some(x=>x.country==="Индия"));
 console.log("JAMAICA_S15_CALENDAR_ONLY_PASS");
+
+assert.ok(index.includes('for(const d of dates)')&&index.includes('Дата вылета по календарю источника')&&!index.includes('(entry?.calendar_dates||[]).slice(0,12)'),"All admitted source dates must be selectable");
+assert.ok(index.includes('selectedNights.clear();for(const n of d.nights)selectedNights.add(n);'),"Source calendar selection must apply admitted durations");
+console.log("JAMAICA_S16_CALENDAR_SELECTION_PASS");
