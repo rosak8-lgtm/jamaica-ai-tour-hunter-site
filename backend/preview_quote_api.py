@@ -8,8 +8,8 @@ and per-buyer quota. No credentials, booking/payment, or provider I/O here.
 import json
 import re
 from datetime import datetime, timezone, date
-from backend.order_engine import BadOrder, NotAvailable
-from backend.supplier_hold import SupplierHold, valid_offer
+from backend.order_engine import BadOrder, NotAvailable, valid_offer
+from backend.supplier_hold import SupplierHold
 
 ROUTE = "/v1/preview-quotes"
 PRIVATE_ROUTE = re.compile(r"/v1/private-quotes/(tour_[A-Za-z0-9_-]{8,90})\Z")
