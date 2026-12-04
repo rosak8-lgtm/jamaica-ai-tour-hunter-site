@@ -1,0 +1,31 @@
+:root {
+  color-scheme: light;
+  font: 100%/1.65 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #292237;
+  background: #f7f8fb;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: white; border-bottom: 1px solid #dedbe4; }
+header nav, main, footer { width: min(48rem, calc(100% - 2rem)); margin-inline: auto; }
+header nav { min-height: 4.35rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.brand { display: inline-flex; align-items: center; gap: .6rem; color: #35194f; font-weight: 800; font-size: 1.2rem; text-decoration: none; }
+.brand img { object-fit: contain; }
+a { color: #00696e; text-underline-offset: .18em; overflow-wrap: anywhere; }
+a:focus-visible { outline: 3px solid #007f86; outline-offset: 3px; }
+main { margin-block: clamp(2rem, 5vw, 3.75rem); }
+h1, h2 { color: #35194f; line-height: 1.2; overflow-wrap: break-word; }
+h1 { font-size: clamp(1.9rem, 5vw, 3rem); letter-spacing: -.035em; margin: .4rem 0 .7rem; }
+h2 { font-size: 1.4rem; margin: 2rem 0 .65rem; }
+p { margin: .65rem 0; }
+.meta { font-size: .92rem; color: #595265; }
+address { font-style: normal; }
+.contact { background: white; border-left: .28rem solid #007f86; padding: .8rem 1.1rem; margin: 1rem 0; }
+footer { border-top: 1px solid #d8d4df; padding-block: 1.2rem 2rem; }
+@media print {
+  :root { background: white; color: black; font-size: 10.5pt; }
+  header, footer { display: none; }
+  main { margin: 0; width: 100%; }
+  h2 { break-after: avoid; }
+  p, address { orphans: 3; widows: 3; }
+}

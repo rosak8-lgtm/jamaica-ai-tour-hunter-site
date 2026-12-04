@@ -31,13 +31,14 @@ footer{width:min(1050px,calc(100% - 30px));margin:0 auto 25px;color:var(--muted)
 <div class="field"><label for="email">E-mail для документов</label><input id="email" type="email" autocomplete="email" maxlength="150" required></div>
 <div class="field"><label for="phone">Телефон</label><input id="phone" type="tel" autocomplete="tel" maxlength="30" required></div></div>
 <p class="muted">Состав туристов, паспортные данные и условия въезда уточняются сервером бронирования после подтверждения цены. Реквизиты банковской карты JAMAICA не запрашивает.</p>
-<label class="consent"><input type="checkbox" id="termsAccept" required><span>Я ознакомился с <a id="termsLink" href="#" target="_blank" rel="noopener">условиями покупки</a>, <a id="privacyLink" href="#" target="_blank" rel="noopener">обработкой данных</a> и данными продавца.</span></label>
+<label class="consent"><input type="checkbox" id="termsAccept" required><span>Я ознакомился с <a id="termsLink" href="#" target="_blank" rel="noopener">условиями покупки</a> и данными продавца.</span></label>
+<p><a id="privacyLink" href="./privacy.html" target="_blank" rel="noopener">Политика обработки персональных данных</a></p>
 <label class="consent"><input type="checkbox" id="onRequestAccept"><span>Разрешаю оформление гостиницы со статусом «под запрос» и понимаю, что подтверждение номера может быть получено позже. Если отель откажет, применяется согласованный порядок возврата.</span></label>
 <button type="submit" class="btn" id="payButton">Сформировать договор для подписания</button>
 </form>
 <div id="paymentContainer" class="hide"><h3>Безопасная оплата</h3><p class="muted">Оплата проводится через встроенную защищённую форму платёжного провайдера.</p><iframe id="providerFrame" title="Защищённая платёжная форма" referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms allow-same-origin"></iframe><button type="button" id="checkOrder" class="btn outline">Проверить статус покупки</button><div id="orderStatus" role="status" aria-live="polite"></div></div>
 </section><aside class="card"><h2>Ваш тур</h2><div id="itinerary" class="muted">Предложение не выбрано</div><div id="price" class="price"></div><p class="muted">Итоговая стоимость подтверждается сервером перед оформлением. Если цена изменится, оплата не начнётся без нового согласия.</p></aside></div>
-</main><footer>JAMAICA · До подключения юридически оформленного продавца, подтверждения брони и платёжного провайдера покупка недоступна. Это не страница ввода карточных реквизитов.</footer>
+</main><footer>JAMAICA · До подключения юридически оформленного продавца, подтверждения брони и платёжного провайдера покупка недоступна. Это не страница ввода карточных реквизитов. · <a href="./privacy.html">Политика обработки персональных данных</a></footer>
 <script>
 (function(){
 "use strict";
