@@ -36,3 +36,64 @@ class Tests(unittest.TestCase):
         p=collect(path,{"countries":[{"name":"Индия"}]},read,self.now)
         self.assertEqual(len(p["countries"]),1)
         self.assertEqual(p["classification"],CLASSIFICATION)
+
+    def test_unrelated_attempt_change_retains_fresh_calendar(self):
+        from copy import deepcopy
+        other="100410000047"
+        first={"schema":"jamaica.site-bot.v1","v140_calendar_attempts":{self.cid:dict(self.at),other:dict(self.at)}}
+        latest=deepcopy(first)
+        latest["v140_calendar_attempts"][other]["ok"]=False
+        states=iter((first,latest))
+        path=Path("/private/state.json")
+        def read(p,limit):
+            if p==path:return next(states)
+            if p.name==f"api-calendar-v140-{self.cid}.json":return self.x
+            if p.name==f"api-calendar-v140-{other}.json":return {**self.x,"country_id":other}
+            raise FileNotFoundError
+        reasons={}
+        p=collect(path,{"countries":[{"name":"Индия"},{"name":"Египет"}]},read,self.now,diagnostics=reasons)
+        self.assertEqual([r["country"] for r in p["countries"]],["Индия"])
+        self.assertEqual(reasons["Индия"],"FRESH")
+        self.assertEqual(reasons["Египет"],"ATTEMPT_CHANGED")
+
+    def test_invalid_second_state_fails_closed(self):
+        first={"schema":"jamaica.site-bot.v1","v140_calendar_attempts":{self.cid:self.at}}
+        states=iter((first,{"schema":"wrong","v140_calendar_attempts":first["v140_calendar_attempts"]}))
+        path=Path("/private/state.json")
+        def read(p,limit):
+            return next(states) if p==path else self.x
+        reasons={}
+        p=collect(path,{"countries":[{"name":"Индия"}]},read,self.now,diagnostics=reasons)
+        self.assertEqual(p["countries"],[])
+        self.assertEqual(reasons["Индия"],"STATE_OR_DIRECTORY_HOLD")
+
+    def test_missing_and_failed_attempt_diagnostics(self):
+        other="100410000047"
+        state={"schema":"jamaica.site-bot.v1","v140_calendar_attempts":{other:{"ok":False}}}
+        path=Path("/private/state.json")
+        def read(p,limit):
+            if p==path:return state
+            raise AssertionError("must not read unavailable calendar")
+        reasons={}
+        p=collect(path,{"countries":[{"name":"Индия"},{"name":"Египет"}]},read,self.now,diagnostics=reasons)
+        self.assertEqual(p["countries"],[])
+        self.assertEqual(reasons["Индия"],"NO_ATTEMPT")
+        self.assertEqual(reasons["Египет"],"ATTEMPT_NOT_SUCCESSFUL")
+
+    def test_parallel_local_reads_preserve_order_and_scope(self):
+        from threading import Barrier
+        other="100410000047"
+        gate=Barrier(2,timeout=5)
+        state={"schema":"jamaica.site-bot.v1","v140_calendar_attempts":{self.cid:dict(self.at),other:dict(self.at)}}
+        path=Path("/private/state.json")
+        def read(p,limit):
+            if p==path:return state
+            if p.name not in (f"api-calendar-v140-{self.cid}.json",f"api-calendar-v140-{other}.json"):
+                raise AssertionError("unexpected local read")
+            gate.wait()
+            return {**self.x,"country_id":other if p.name==f"api-calendar-v140-{other}.json" else self.cid}
+        reasons={}
+        result=collect(path,{"countries":[{"name":"Индия"},{"name":"Египет"}]},read,self.now,diagnostics=reasons)
+        self.assertEqual([r["country"] for r in result["countries"]],["Египет","Индия"])
+        self.assertEqual(reasons["Индия"],"FRESH")
+        self.assertEqual(reasons["Египет"],"FRESH")
