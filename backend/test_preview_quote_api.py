@@ -40,7 +40,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.call(enabled=False)[0],503)
         self.assertEqual(self.supplier.calls,[])
     def test_auth(self):
-        for token in ("","x"*48"):
+        for token in ("","x"*48):
             self.assertEqual(self.call(token=token)[0],401)
         self.assertEqual(self.supplier.calls,[])
     def test_origin(self):
