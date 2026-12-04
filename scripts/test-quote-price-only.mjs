@@ -53,12 +53,13 @@ function setup(rooms,config,priceReply,proofOK=true){
    return {ok:true,json:async()=>config};
   return {ok:true,json:async()=>priceReply};
  }
+ let currentPreview=preview;
  const location={search:"?preview="+previewId,assign:()=>{throw Error("Checkout not allowed");}};
  const proofMap=proofOK?new Map([[previewId,{
    preview_id:previewId,observed_at_utc:observed,bookable:false,quote_verified:false,route_best_price_seen:true,both_green_planes_seen:true
  }]]):new Map();
  const timers=new Map(),docListeners={};
- const ctx={window:{JamaicaTravelers:T,JamaicaCatalog:{findPreview:async()=>preview},
+ const ctx={window:{JamaicaTravelers:T,JamaicaCatalog:{findPreview:async()=>currentPreview},
    JamaicaVisualSelection:{TTL:900000}},
   document:{getElementById:id=>els[id],addEventListener:(k,fn)=>{docListeners[k]=fn;}},location,URL,URLSearchParams,AbortSignal,
   clearTimeout:key=>timers.delete(key),setTimeout:(fn,delay)=>{const key=Symbol();timers.set(key,{fn,delay});return key;},
@@ -66,7 +67,7 @@ function setup(rooms,config,priceReply,proofOK=true){
  vm.runInNewContext(fs.readFileSync("scripts/public-visual-policy.js","utf8"),ctx);
  ctx.window.JamaicaPublicVisualPolicy={...ctx.window.JamaicaPublicVisualPolicy,load:async()=>proofMap};
  vm.runInNewContext(inline,ctx,{filename:"quote.html"});
- return {els,requests,copied,preview,proofMap,timers};
+ return {els,requests,copied,preview,proofMap,timers,setCurrent:row=>{currentPreview=row;}};
 }
 const config={schema:"jamaica.checkout-config.v1",price_checks_enabled:true,
  private_price_api_enabled:true,auth_api_enabled:true,
@@ -107,11 +108,12 @@ async function tick(){await new Promise(r=>setImmediate(r));}
  assert.equal(v.els.checkQuote.disabled,false,
    "Multiroom parties should be able to request price-only when private API is configured");
  await v.els.checkQuote.listeners.click();
- assert.equal(v.requests.length,3);
- assert.equal(v.requests[2].url,"https://price.jamaica.test/api/v1/party-price-checks");
- assert.equal(v.requests[2].opts.method,"POST");
- assert.equal(v.requests[2].opts.credentials,"omit");
- const body=JSON.parse(v.requests[2].opts.body);
+ assert.equal(v.requests.length,4);
+ assert.equal(v.requests[2].url,"./tour-previews.json");
+ assert.equal(v.requests[3].url,"https://price.jamaica.test/api/v1/party-price-checks");
+ assert.equal(v.requests[3].opts.method,"POST");
+ assert.equal(v.requests[3].opts.credentials,"omit");
+ const body=JSON.parse(v.requests[3].opts.body);
  assert.equal(body.preview_id,previewId);
  assert.equal(JSON.stringify(body.rooms),JSON.stringify(rooms));
  assert.deepEqual(Object.keys(body).sort(),["preview_id","rooms"]);
@@ -230,3 +232,31 @@ console.log("JAMAICA exact catalog price, refresh, expiry and party isolation: P
  }
 }
 console.log("JAMAICA_S07_AUTHORITATIVE_QUOTE_WITHOUT_PAYMENT_PASS");
+
+{
+ const adults=[{adults:2,child_ages:[]}];
+ const onlyQuote={...config,price_checks_enabled:false,private_price_api_enabled:false,authoritative_quote_checks_enabled:true};
+ const reply={status:"QUOTE_READY",source_preview_id:previewId,offer_id:"tour_test_12345",currency:"RUB",total_rub:123456,hotel_status:"IN_STOCK",expires_at:new Date(Date.now()+180000).toISOString(),booked:false,contract_required:true};
+ const v=setup(adults,onlyQuote,reply);await tick();
+ const fresh=new Date(Date.now()-1000).toISOString();
+ const changed={...v.preview,price_observed_at_utc:fresh,price_reference_rub:111000};
+ v.setCurrent(changed);
+ v.proofMap.get(previewId).observed_at_utc=fresh;
+ await v.els.checkQuote.listeners.click();
+ assert.equal(v.requests.filter(x=>x.url.endsWith("/v1/preview-quotes")).length,1);
+ assert.match(v.els.catalogPrice.textContent,/111.000 ₽/u);
+ const bad=setup(adults,onlyQuote,reply);await tick();
+ bad.setCurrent({...bad.preview,hotel:"OTHER"});
+ await bad.els.checkQuote.listeners.click();
+ assert.equal(bad.requests.filter(x=>x.url.endsWith("/v1/preview-quotes")).length,0);
+ assert.equal(bad.els.checkQuote.disabled,false);
+ bad.setCurrent(bad.preview);
+ await bad.els.checkQuote.listeners.click();
+ assert.equal(bad.requests.filter(x=>x.url.endsWith("/v1/preview-quotes")).length,1);
+ const stale=setup(adults,onlyQuote,reply);await tick();
+ stale.proofMap.clear();
+ await stale.els.checkQuote.listeners.click();
+ assert.equal(stale.requests.filter(x=>x.url.endsWith("/v1/preview-quotes")).length,0);
+ assert.equal(stale.els.checkQuote.disabled,false);
+}
+console.log("JAMAICA_S14_FRESH_SELECTED_QUOTE_PASS");
