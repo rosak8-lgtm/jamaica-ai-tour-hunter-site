@@ -37,7 +37,7 @@ nav{background:#35194f;color:white;padding:18px max(18px,calc((100% - 920px)/2))
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search);
 const id=params.get("id")||"",T=window.JamaicaTravelers,rooms=T.fromQuery(params),R=window.JamaicaApplicationReference;
 let selected=null,loading=false;
-void window.JamaicaCustomerInquiry.mount($("customerInquiry"),{getSelection:()=>selected,rooms,isCurrent:row=>R.eligible(row)&&row.depart_date>new Date().toISOString().slice(0,10)});
+void window.JamaicaCustomerInquiry.mount($("customerInquiry"),{getSelection:()=>selected,rooms,isCurrent:row=>row.id.startsWith('pg_')&&R.eligible(row)&&row.depart_date>new Date().toISOString().slice(0,10)});
 function clear(message){
  selected=null;$("details").hidden=true;$("save").hidden=true;
  $("selection").value="";$("price").textContent="";$("facts").replaceChildren();
@@ -57,7 +57,7 @@ function display(row){
 }
 async function refresh(){
  if(loading)return;
- if(!/^pg_[a-f0-9]{24}$/.test(id)||!rooms){clear("Выберите тур и корректный состав туристов.");return;}
+ if(!/^(?:pg|an)_[a-f0-9]{24}$/.test(id)||!rooms){clear("Выберите тур и корректный состав туристов.");return;}
  loading=true;$("refresh").hidden=false;$("refresh").disabled=true;
  try{const row=(await R.load()).find(x=>x.id===id);
   if(row&&R.eligible(row))display(row);
