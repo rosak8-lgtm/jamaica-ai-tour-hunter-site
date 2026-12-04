@@ -8,7 +8,8 @@ and per-buyer quota. No credentials, booking/payment, or provider I/O here.
 import json
 import re
 from datetime import datetime, timezone, date
-from backend.order_engine import BadOrder, NotAvailable, valid_offer
+from backend.order_engine import BadOrder, NotAvailable
+from backend.supplier_hold import SupplierHold, valid_offer
 
 ROUTE = "/v1/preview-quotes"
 PRIVATE_ROUTE = re.compile(r"/v1/private-quotes/(tour_[A-Za-z0-9_-]{8,90})\Z")
@@ -131,6 +132,10 @@ def create_app(engine, authenticate, permit, *, enabled=False, quote_lookup=None
                     raise NotAvailable("Invalid quote result")
                 public={k:result[k] for k in FIELDS}
             return answer("200 OK",public)
+        except SupplierHold:
+            # The permit sees this exception BEFORE releasing its shared lock.
+            # Production permit must persist the hold and never suppress it.
+            return answer("503 Service Unavailable",{"error":"SUPPLIER_TEMPORARILY_UNAVAILABLE"})
         except RateHold:
             return answer("429 Too Many Requests",{"error":"RETRY_LATER"})
         except BadOrder:
