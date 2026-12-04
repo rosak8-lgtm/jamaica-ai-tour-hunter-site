@@ -79,3 +79,21 @@ class Tests(unittest.TestCase):
         self.assertEqual(p["countries"],[])
         self.assertEqual(reasons["Индия"],"NO_ATTEMPT")
         self.assertEqual(reasons["Египет"],"ATTEMPT_NOT_SUCCESSFUL")
+
+    def test_parallel_local_reads_preserve_order_and_scope(self):
+        from threading import Barrier
+        other="100410000047"
+        gate=Barrier(2,timeout=5)
+        state={"schema":"jamaica.site-bot.v1","v140_calendar_attempts":{self.cid:dict(self.at),other:dict(self.at)}}
+        path=Path("/private/state.json")
+        def read(p,limit):
+            if p==path:return state
+            if p.name not in (f"api-calendar-v140-{self.cid}.json",f"api-calendar-v140-{other}.json"):
+                raise AssertionError("unexpected local read")
+            gate.wait()
+            return {**self.x,"country_id":other if p.name==f"api-calendar-v140-{other}.json" else self.cid}
+        reasons={}
+        result=collect(path,{"countries":[{"name":"Индия"},{"name":"Египет"}]},read,self.now,diagnostics=reasons)
+        self.assertEqual([r["country"] for r in result["countries"]],["Египет","Индия"])
+        self.assertEqual(reasons["Индия"],"FRESH")
+        self.assertEqual(reasons["Египет"],"FRESH")
