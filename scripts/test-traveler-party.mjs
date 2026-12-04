@@ -42,7 +42,8 @@ assert.ok(preview.includes('Travelers.description(rooms)')&&preview.includes('Tr
 assert.ok(quote.includes('const supportedParty=Travelers.isTwoAdults(rooms);'));
 assert.ok(quote.includes('const canBook=supportedParty&&cfgReady(config);')&&
  quote.includes('const canPrice=cfgPriceReady(config);')&&
- quote.includes('if(!canBook&&!canPrice)return;')&&
+ quote.includes('const canQuote=supportedParty&&(cfgQuoteReady(config)||canBook);')&&
+ quote.includes('if(!canQuote&&!canPrice)return;')&&
  quote.includes('c.price_checks_enabled!==true||c.private_price_api_enabled!==true'),
  'Family pricing must require configured private read-only supplier API');
 assert.ok(css.includes('.travelerBuilder')&&css.includes('.partyAges'));
