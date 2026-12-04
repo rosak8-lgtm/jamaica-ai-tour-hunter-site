@@ -597,7 +597,7 @@ let lastSourceCoverage=[];
 let sourceCoverageFirstExpanded=false;
 let visualProofs=new Map();
 let applicationRows=[];
-const isApplicationReference=x=>/^pg_[a-f0-9]{24}$/.test(x.id||"");
+const isApplicationReference=x=>/^(?:pg|an)_[a-f0-9]{24}$/.test(x.id||"");
 const verifiedRows=()=>[...window.JamaicaPublicVisualPolicy.filter(previewRecords,visualProofs),
  ...applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x))];
 /* Simple local browser saved tours; does not make supplier bookings. */
@@ -606,14 +606,14 @@ const favoriteIds=new Set();
 try{
  const saved=JSON.parse(localStorage.getItem(favoriteStoreKey)||"[]");
  if(Array.isArray(saved))for(const id of saved.slice(0,300)){
-  if(typeof id==="string"&&/^(?:p|pg)_[a-f0-9]{24}$/.test(id))favoriteIds.add(id);
+  if(typeof id==="string"&&/^(?:p|pg|an)_[a-f0-9]{24}$/.test(id))favoriteIds.add(id);
  }
 }catch(error){}
 function updateFavoriteCounter(){
  $("favoritesCount").textContent=String(favoriteIds.size);
 }
 function saveFavorite(id){
- if(!/^(?:p|pg)_[a-f0-9]{24}$/.test(id))return false;
+ if(!/^(?:p|pg|an)_[a-f0-9]{24}$/.test(id))return false;
  if(favoriteIds.has(id))favoriteIds.delete(id);
  else{
   if(favoriteIds.size>=300)return false;
