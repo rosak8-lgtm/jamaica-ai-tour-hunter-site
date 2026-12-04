@@ -11,6 +11,7 @@ Requires verified buyer/consent and supplier API permission before production.
 from __future__ import annotations
 
 import http.cookiejar
+from backend.supplier_hold import SupplierHold,HOLD_CODES
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -70,20 +71,35 @@ class BGReadOnlyPriceClient:
         self._password=password
         self._opener=opener if opener is not None else _default_opener()
         self._authenticated=False
+        self._hold=None
 
     def _open(self,request:urllib.request.Request)->bytes:
         # Never return exception details containing login/password/prx or passenger data.
+        if self._hold is not None:
+            raise self._hold
         try:
             with self._opener.open(request,timeout=25) as response:
+                if response.status in HOLD_CODES:
+                    raise SupplierHold(response.status,getattr(response,"headers",{}).get("Retry-After"))
                 if response.status!=200:
                     raise NotAvailable("Operator API did not accept the request")
                 data=response.read(MAX_RESPONSE+1)
                 if len(data)>MAX_RESPONSE:
                     raise NotAvailable("Operator response too large")
                 return data
+        except urllib.error.HTTPError as exc:
+            if exc.code in HOLD_CODES:
+                self._hold=SupplierHold(exc.code,exc.headers.get("Retry-After") if exc.headers else None)
+                self._authenticated=False
+                raise self._hold from None
+            raise NotAvailable("Authorized operator API unavailable") from None
+        except SupplierHold as exc:
+            self._hold=exc
+            self._authenticated=False
+            raise
         except NotAvailable:
             raise
-        except (OSError,urllib.error.HTTPError,urllib.error.URLError,
+        except (OSError,urllib.error.URLError,
                 TimeoutError,ValueError) as exc:
             raise NotAvailable("Authorized operator API unavailable") from None
 

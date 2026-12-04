@@ -1,5 +1,7 @@
 import unittest
 import urllib.request
+import urllib.error
+from backend.supplier_hold import SupplierHold
 import xml.etree.ElementTree as ET
 
 from backend.bg_read_only_price_client import (
@@ -79,6 +81,38 @@ class Tests(unittest.TestCase):
    BGReadOnlyPriceClient("","password")
   with self.assertRaises(BadOrder):
    BGReadOnlyPriceClient("user","")
+
+
+ def test_provider_hold_is_not_retried_or_leaked(self):
+  class Held(FakeOpener):
+   def open(self,req,timeout):
+    self.calls.append(req)
+    raise urllib.error.HTTPError(req.full_url,429,"PRIVATE_ERROR",{"Retry-After":"3600"},None)
+  opener=Held();client=BGReadOnlyPriceClient("login","password",opener=opener)
+  for _ in range(2):
+   with self.assertRaises(SupplierHold) as err:
+    client.price_only(TOUR,PASSENGERS)
+   self.assertEqual(err.exception.status,429)
+   self.assertEqual(err.exception.seconds,3600)
+   self.assertEqual(str(err.exception),"SUPPLIER_HOLD")
+  self.assertEqual(len(opener.calls),1)
+ def test_provider_hold_after_login(self):
+  class Held(FakeOpener):
+   def open(self,req,timeout):
+    self.calls.append(req)
+    if req.full_url.endswith("/auth"):return Response(b"OK")
+    raise urllib.error.HTTPError(req.full_url,503,"secret",{},None)
+  opener=Held();client=BGReadOnlyPriceClient("login","password",opener=opener)
+  with self.assertRaises(SupplierHold) as err:client.price_only(TOUR,PASSENGERS)
+  self.assertEqual(err.exception.seconds,1800)
+  with self.assertRaises(SupplierHold):client.price_only(TOUR,PASSENGERS)
+  self.assertEqual(len(opener.calls),2)
+ def test_provider_hold_minimum_and_date(self):
+  from datetime import datetime,timezone
+  now=datetime(2026,12,4,12,tzinfo=timezone.utc)
+  self.assertEqual(SupplierHold(429,"1",now=now).seconds,1800)
+  self.assertEqual(SupplierHold(503,"Fri, 04 Dec 2026 14:00:00 GMT",now=now).seconds,7200)
+  self.assertEqual(SupplierHold(403,"invalid",now=now).seconds,1800)
 
 if __name__=="__main__":
  unittest.main()

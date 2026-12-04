@@ -6,6 +6,7 @@ from datetime import datetime,timezone,timedelta
 from contextlib import contextmanager
 from backend.preview_quote_api import create_app, RateHold, ORIGIN, ROUTE
 from backend.preview_quote_engine import PreviewQuoteEngine
+from backend.supplier_hold import SupplierHold
 from backend.test_preview_quote_engine import Repo,Supplier
 
 class Tests(unittest.TestCase):
@@ -106,3 +107,21 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.call(method="GET",path=path,enabled=False)[0],503)
         self.assertEqual(len(self.repo.private),1)
         self.assertEqual(len(self.supplier.calls),1)
+
+    def test_supplier_hold_reaches_permit_before_http_mapping(self):
+        seen=[]
+        def supplier(*args):
+            raise SupplierHold(429,"3600")
+        self.supplier.check_preview=supplier
+        @contextmanager
+        def permit(buyer,preview):
+            try:yield
+            except SupplierHold as exc:
+                seen.append((exc.status,exc.seconds))
+                raise
+        self.permit=permit
+        status,body,_=self.call()
+        self.assertEqual(status,503)
+        self.assertEqual(body,{"error":"SUPPLIER_TEMPORARILY_UNAVAILABLE"})
+        self.assertEqual(seen,[(429,3600)])
+        self.assertEqual(self.repo.private,{})
