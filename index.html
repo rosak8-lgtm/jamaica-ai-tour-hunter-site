@@ -1084,14 +1084,25 @@ function renderSourceScanCoverage(){
  }
  if(selected){
   const entry=countries.find(x=>x.country===selected);
-  for(const d of (entry?.calendar_dates||[]).slice(0,12)){
-   const button=el("button","quickMonthChip",d.date.split("-").reverse().join(".")+" · "+d.nights.join(", ")+" ноч. · календарь");
-   button.type="button";
-   button.addEventListener("click",()=>{
+  const dates=entry?.calendar_dates||[];
+  if(dates.length){
+   const picker=el("select","quickMonthChip");
+   picker.setAttribute("aria-label","Дата вылета по календарю источника");
+   const placeholder=el("option","","Выберите дату вылета ("+dates.length+")");
+   placeholder.value="";picker.append(placeholder);
+   for(const d of dates){
+    const option=el("option","",d.date.split("-").reverse().join(".")+" · "+d.nights.join(", ")+" ноч.");
+    option.value=d.date;picker.append(option);
+   }
+   if($("dateFrom").value===$("dateTo").value&&dates.some(d=>d.date===$("dateFrom").value))picker.value=$("dateFrom").value;
+   picker.addEventListener("change",()=>{
+    const d=dates.find(x=>x.date===picker.value);
+    if(!d)return;
     $("dateFrom").value=d.date;$("dateTo").value=d.date;$("dateTo").min=d.date;
-    selectedNights.clear();syncNightPickers();form.requestSubmit();
+    selectedNights.clear();for(const n of d.nights)selectedNights.add(n);
+    syncNightPickers();form.requestSubmit();
    });
-   monthButtons.append(button);
+   monthButtons.append(picker);
   }
  }
  $("observedMonthChoices").replaceChildren(monthButtons);
