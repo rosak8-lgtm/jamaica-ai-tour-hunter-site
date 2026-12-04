@@ -1050,7 +1050,7 @@ function renderSourceScanCoverage(){
  for(const item of countries){
    const count=counts.get(item.country)||0;
    const button=el("button","sourceSearchChip",
-     item.country+" · "+(count?count.toLocaleString("ru-RU")+" вар.":"в поиске"));
+     item.country+" · "+(count?count.toLocaleString("ru-RU")+" вар.":item.calendar_only?"календарь, без цены":"в поиске"));
    button.type="button";
    button.setAttribute("aria-label","Искать путешествия: "+item.country+(count?", свежих вариантов: "+count:", свежих проверенных вариантов пока нет"));
    button.setAttribute("aria-pressed",String(selected===item.country));
@@ -1081,6 +1081,18 @@ function renderSourceScanCoverage(){
      form.requestSubmit();
    });
    monthButtons.append(button);
+ }
+ if(selected){
+  const entry=countries.find(x=>x.country===selected);
+  for(const d of (entry?.calendar_dates||[]).slice(0,12)){
+   const button=el("button","quickMonthChip",d.date.split("-").reverse().join(".")+" · "+d.nights.join(", ")+" ноч. · календарь");
+   button.type="button";
+   button.addEventListener("click",()=>{
+    $("dateFrom").value=d.date;$("dateTo").value=d.date;$("dateTo").min=d.date;
+    selectedNights.clear();syncNightPickers();form.requestSubmit();
+   });
+   monthButtons.append(button);
+  }
  }
  $("observedMonthChoices").replaceChildren(monthButtons);
  $("sourceSearchMonths").textContent=months.length?

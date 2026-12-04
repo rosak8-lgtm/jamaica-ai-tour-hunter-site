@@ -1,0 +1,38 @@
+import unittest
+from datetime import datetime,timedelta,timezone
+from scripts.source_calendar_hints import project,collect,ORIGIN,CLASSIFICATION
+from pathlib import Path
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.now=datetime(2026,12,4,12,tzinfo=timezone.utc)
+        self.cid="100410839865"
+        self.at={"at":(self.now-timedelta(minutes=1)).isoformat(),"ok":True}
+        self.x={"schema":"jamaica.bg-api-calendar.v140","classification":CLASSIFICATION,"origin_id":ORIGIN,
+                "country_id":self.cid,"observed_at_utc":self.now.isoformat(),"accepted_lists":1,
+                "dates":[{"date":"2026-12-12","nights":[1,5,7]}],
+                "lists":[{"date":"2026-12-12","id_price":"123456789","nights":[1,5,7],"secret":"never publish"}]}
+    def test_project(self):
+        p=project(self.x,self.cid,self.at,self.now)
+        self.assertEqual(p["dates"],[{"date":"2026-12-12","nights":[5,7]}])
+        self.assertEqual(set(p),{"country","observed_at_utc","dates"})
+        self.assertNotIn("123456789",str(p))
+    def test_stale(self):
+        with self.assertRaises(ValueError):project(self.x,self.cid,self.at,self.now+timedelta(hours=3))
+    def test_mismatch(self):
+        self.x["lists"][0]["nights"]=[7]
+        with self.assertRaises(ValueError):project(self.x,self.cid,self.at,self.now)
+    def test_no_success(self):
+        with self.assertRaises(ValueError):project(self.x,self.cid,{**self.at,"ok":False},self.now)
+    def test_scope(self):
+        self.x["origin_id"]="wrong"
+        with self.assertRaises(ValueError):project(self.x,self.cid,self.at,self.now)
+    def test_collect(self):
+        state={"schema":"jamaica.site-bot.v1","v140_calendar_attempts":{self.cid:self.at}}
+        path=Path("/private/state.json")
+        def read(p,limit):
+            if p==path:return state
+            if p.name==f"api-calendar-v140-{self.cid}.json":return self.x
+            raise FileNotFoundError
+        p=collect(path,{"countries":[{"name":"Индия"}]},read,self.now)
+        self.assertEqual(len(p["countries"]),1)
+        self.assertEqual(p["classification"],CLASSIFICATION)

@@ -52,3 +52,13 @@ assert.ok(index.includes('const counts=window.JamaicaCountryOffers.countryCounts
  index.includes('counts.get(item.country)||0')&&index.includes('"в поиске"'),
  "Coverage chips must distinguish actual city-specific verified tours from source-only search directions");
 console.log("JAMAICA_NONCOMMERCIAL_SEARCH_COVERAGE_WITH_ZERO_VERIFIED_TOURS_PASS");
+
+const now=new Date();
+const future=new Date(Date.now()+86400000*8).toISOString().slice(0,10);
+const hinted={...strict,source_calendar_hints:{classification:"SOURCE_CALENDAR_ONLY_NOT_OFFERS",origin:"Иркутск",countries:[{country:"Индия",observed_at_utc:now.toISOString(),dates:[{date:future,nights:[5,7]}]}]}};
+const india=parse(hinted).find(x=>x.country==="Индия");
+assert.equal(india.calendar_only,true);assert.equal(india.source_rows_observed,0);
+assert.equal(india.calendar_dates[0].nights[0],5);
+hinted.source_calendar_hints.countries[0].observed_at_utc=new Date(Date.now()-3*3600000).toISOString();
+assert.ok(!parse(hinted).some(x=>x.country==="Индия"));
+console.log("JAMAICA_S15_CALENDAR_ONLY_PASS");

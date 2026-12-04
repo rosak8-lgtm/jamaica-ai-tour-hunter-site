@@ -28,6 +28,17 @@ function parse(feed){
    sampled_departure_months:[...new Set(months)].sort()
   });
  }
+ const hints=feed.source_calendar_hints;
+ if(hints?.classification==="SOURCE_CALENDAR_ONLY_NOT_OFFERS"&&hints.origin==="Иркутск"&&Array.isArray(hints.countries)&&hints.countries.length<=30){
+  for(const item of hints.countries){
+   const age=Date.now()-Date.parse(item?.observed_at_utc);
+   if(typeof item?.country!=="string"||item.country.length<2||item.country.length>80||/[<>{}\x00-\x1f]/.test(item.country)||!Number.isFinite(age)||age<0||age>7200000||!Array.isArray(item.dates)||item.dates.length>367)continue;
+   const dates=item.dates.filter(r=>r&&typeof r.date==="string"&&/^20\d{2}-\d{2}-\d{2}$/.test(r.date)&&r.date>new Date().toISOString().slice(0,10)&&Array.isArray(r.nights)&&r.nights.length>0&&r.nights.every(n=>Number.isInteger(n)&&n>=3&&n<=180));
+   if(!dates.length)continue;
+   const prev=unique.get(item.country);
+   unique.set(item.country,{country:item.country,source_rows_observed:prev?.source_rows_observed||0,sampled_departure_months:[...new Set([...(prev?.sampled_departure_months||[]),...dates.map(d=>d.date.slice(0,7))])].sort(),calendar_dates:dates,calendar_only:!prev});
+  }
+ }
  const priority=new Map([["Таиланд",0],["Китай",1],["Вьетнам",2]]);
  return [...unique.values()].sort((a,b)=>
   (priority.get(a.country)??99)-(priority.get(b.country)??99)||
