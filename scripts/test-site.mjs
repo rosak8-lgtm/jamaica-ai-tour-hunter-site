@@ -667,3 +667,5 @@ for(const name of ['index.html','preview.html','application-detail.html','quote.
  assert.ok(!/Библио[-‑– ]?Глобус|PEGAS|Пегас|ЛУЧШАЯ ЦЕНА|зел[её]н(?:ый|ые|ых|ыми) (?:самол[её]т|рейс|перел[её]т)|ботом|бота/i.test(source),name+': internal supplier language must not appear in customer pages');
 }
 console.log('JAMAICA_BRAND_ONLY_CUSTOMER_COPY_PASS');
+
+assert.ok(page.includes("selectedMatchCount=variantTotal;")&&page.includes("const delay=selectedMatchCount>0?180000:30000;"),"Empty selected search refreshes published files even when other countries have offers");

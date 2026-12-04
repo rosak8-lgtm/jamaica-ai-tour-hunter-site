@@ -734,6 +734,7 @@ let previewTruncated=false,previewCandidateTotal=0;
 let previewLoadSerial=0,previewFullLoaded=true;
 let catalogRefreshInFlight=false;
 let lastCatalogRefreshAt=0, searchRefreshTimer=null;
+let selectedMatchCount=0;
 
 const fullCountryNames=JSON.parse(document.getElementById("countries-data").textContent)
   .map(c=>c.n).filter(name=>typeof name==="string");
@@ -1330,6 +1331,7 @@ function renderTourPreviews(reset=true){
  }
  if(!country&&!(sortMode==="price"&&partyTwoAdults))list=interleaveCountries(list);
  const variantTotal=list.length,hotelGroups=window.JamaicaCommercial.group(list);
+ selectedMatchCount=variantTotal;
  if(reset)renderPriceCalendar(calendarScope,partyTwoAdults);
  const grouped=$("groupHotels").checked;
  const groupsByKey=new Map(hotelGroups.map(g=>[window.JamaicaCommercial.key(g.representative),g]));
@@ -2006,7 +2008,8 @@ void window.JamaicaDepartureGeo.start({
 // static public files are requested; no tour-operator calls are triggered.
 setInterval(()=>{
  if(document.visibilityState!=="visible"||catalogRefreshInFlight)return;
- const delay=verifiedRows().length?180000:30000;
+ // Use the active customer filters, not unrelated offers across the catalog.
+ const delay=selectedMatchCount>0?180000:30000;
  if(Date.now()-lastCatalogRefreshAt>=delay)requestFreshSearchCatalog();
 },15000);
 // A proof can expire between two network refreshes. Remove stale cards
