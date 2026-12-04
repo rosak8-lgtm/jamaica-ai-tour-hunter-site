@@ -97,8 +97,9 @@ class Tests(unittest.TestCase):
             path=folder/"evidence.json"
             with patch.object(publisher,"RUNROOT",root),patch.object(publisher,"CHECKOUT",ROOT):
                 with patch.dict(publisher.os.environ,{},clear=True):
-                    self.assertIsNone(publisher.optional_pegas_projection(now=fixture.now))
-                with patch.dict(publisher.os.environ,{"JAMAICA_ENABLE_PEGAS_SITE_HANDOFF":"yes"},clear=True):
+                    self.assertEqual(publisher.optional_pegas_projection(now=fixture.now)["previews"],[])
+                    self.assertEqual(publisher.optional_anex_projection(now=fixture.now)["previews"],[])
+                with patch.dict(publisher.os.environ,{"JAMAICA_ENABLE_PEGAS_SITE_HANDOFF":"yes","JAMAICA_PEGAS_SITE_STOP":"no"},clear=True):
                     self.assertEqual(publisher.optional_pegas_projection(now=fixture.now)["previews"],[])
                     path.write_text(json.dumps({"schema":pegas_private_handoff.SCHEMA,"pairs":[[fixture.s,fixture.a]]}))
                     path.chmod(0o600)
@@ -106,6 +107,8 @@ class Tests(unittest.TestCase):
                     self.assertEqual(len(result["previews"]),1)
                     self.assertFalse(result["previews"][0]["bookable"])
                     self.assertEqual(publisher.optional_pegas_projection(now=fixture.now+timedelta(minutes=16))["previews"],[])
+                with patch.dict(publisher.os.environ,{"JAMAICA_ENABLE_PEGAS_SITE_HANDOFF":"yes"},clear=True):
+                    self.assertEqual(publisher.optional_pegas_projection(now=fixture.now)["previews"],[])
 
     def test_upgrade_gate_structure_accepts_clock_keyword_and_rejects_missing_gate(self):
         from verify_publisher_gate import verify
