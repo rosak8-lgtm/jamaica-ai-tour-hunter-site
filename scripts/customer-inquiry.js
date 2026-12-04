@@ -46,8 +46,13 @@ async function mount(container,{getSelection,rooms,isCurrent}){
  kind.addEventListener("change",()=>{contact.value="";contact.type=kind.value==="phone"?"tel":"email";contact.autocomplete=kind.value==="phone"?"tel":"email";});
  const consentLabel=node("label","",form),consent=node("input","",consentLabel);
  consent.type="checkbox";consent.required=true;
- node("span"," Согласен на обработку контакта для расчёта тура: "+c.controller_name+". ",consentLabel);
- const policy=node("a","Политика обработки данных",consentLabel);policy.href=c.privacy_url;policy.target="_blank";policy.rel="noopener noreferrer";
+ node("span"," Даю согласие на обработку данных для расчёта выбранного тура. Оператор — "+c.controller_name+".",consentLabel);
+ const docs=node("p","",form);
+ const agreement=node("a","Текст согласия на расчёт тура",docs);
+ agreement.href="./consent.html";agreement.target="_blank";agreement.rel="noopener noreferrer";
+ docs.append(" · ");
+ const policy=node("a","Политика обработки персональных данных",docs);
+ policy.href=c.privacy_url;policy.target="_blank";policy.rel="noopener noreferrer";
  const submit=node("button","Отправить заявку на расчёт",form);submit.type="submit";submit.className="btn";
  const status=node("p","",form);status.setAttribute("role","status");status.setAttribute("aria-live","polite");
  let pending=null,busy=false,done=false;
