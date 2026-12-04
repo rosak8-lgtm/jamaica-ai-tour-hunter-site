@@ -73,7 +73,8 @@ assert.ok(!pages["index.html"].includes('if($("visualProofOnly").checked)list=')
 assert.ok(pages["preview.html"].includes("if(!selectedProofs.has(id))"),
  "Direct tour details cannot bypass exact proof");
 assert.ok(pages["quote.html"].includes("if(!proofs.has(id))")&&
- pages["quote.html"].includes("const currentProofs=await"),
+ pages["quote.html"].includes("const [current,currentProofs]=await Promise.all([loadPreviewFeed(),window.JamaicaPublicVisualPolicy.load()])")&&
+ pages["quote.html"].includes("JamaicaPublicVisualPolicy.eligible(current,currentProofs)"),
  "Direct quote and click must both recheck proof");
 assert.ok(pages["hotel.html"].includes("JamaicaPublicVisualPolicy.filter(all,proofs)"),
  "No unverified room/date cards in hotel details");

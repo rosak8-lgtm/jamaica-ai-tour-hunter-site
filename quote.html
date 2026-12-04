@@ -233,15 +233,26 @@ $("checkQuote").addEventListener("click",async()=>{
  quoteBusy=true;let retry=false;
  $("checkQuote").disabled=true;clearLiveResult();
  try{
-  const currentProofs=await window.JamaicaPublicVisualPolicy.load();
-  if(!window.JamaicaPublicVisualPolicy.eligible(selected,currentProofs)){
-   notice("Срок актуальности варианта истёк. Необходимо обновить поиск.");return;
-  }
   const canBook=supportedParty&&cfgReady(config);
   const canQuote=supportedParty&&(cfgQuoteReady(config)||canBook);
   const canPrice=cfgPriceReady(config);
   if(!canQuote&&!canPrice)return;
   retry=true;
+  // The feed can roll over while the customer reads the details. Re-read
+  // the exact selected record and its matching proof, not a stale JS object.
+  const [current,currentProofs]=await Promise.all([loadPreviewFeed(),window.JamaicaPublicVisualPolicy.load()]);
+  const identity=["id","origin","country","hotel_id","hotel","room","resort","depart_date","nights"];
+  if(!current||current.id!==id||!identity.every(k=>current[k]===selected[k])||
+      !window.JamaicaPublicVisualPolicy.eligible(current,currentProofs)){
+   renderCatalogPrice(null,null);
+   notice("Свежая цена выбранного тура пока недоступна. Можно повторить проверку или выбрать другой вариант.");return;
+  }
+  if(current.depart_date<=new Date().toISOString().slice(0,10)){
+   retry=false;renderCatalogPrice(null,null);
+   notice("Дата вылета наступила или прошла. Выберите новый будущий вылет.");return;
+  }
+  selected=current;
+  if(supportedParty)renderCatalogPrice(selected,currentProofs);
   const apiBase=new URL(config.api_base_url).href.replace(/\/$/,"");
   const opts={method:"POST",credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(45000),headers:{"Content-Type":"application/json","Authorization":"Bearer "+auth}};
   if(!canQuote){
