@@ -40,7 +40,7 @@ class Tests(unittest.TestCase):
     def test_unrelated_attempt_change_retains_fresh_calendar(self):
         from copy import deepcopy
         other="100410000047"
-        first={"schema":"jamaica.site-bot.v1","v140_calendar_attempts":{self.cid:self.at,other:self.at}}
+        first={"schema":"jamaica.site-bot.v1","v140_calendar_attempts":{self.cid:dict(self.at),other:dict(self.at)}}
         latest=deepcopy(first)
         latest["v140_calendar_attempts"][other]["ok"]=False
         states=iter((first,latest))
