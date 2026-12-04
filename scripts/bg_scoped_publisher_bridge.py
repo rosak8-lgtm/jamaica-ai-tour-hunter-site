@@ -52,7 +52,9 @@ def extend(published, visual, directory, registry_path, staging_root, *, now):
     if not isinstance(now, datetime) or now.tzinfo is None:
         raise ValueError("CLOCK_REQUIRED")
     now = now.astimezone(timezone.utc)
-    stats = {"status":"NO_STAGING", "files":0, "rejected":0, "added":0}
+    stats = {"status":"NO_STAGING", "files":0, "rejected":0, "added":0,
+             "reasons":{}}
+    reasons=Counter()
     if not validate_public_feed(visual, now=now):
         raise ValueError("LEGACY_VISUAL_INVALID")
     root = Path(staging_root)
@@ -98,18 +100,32 @@ def extend(published, visual, directory, registry_path, staging_root, *, now):
             match = NAME.fullmatch(name)
             if (staged.get("origin_id"), staged.get("country_id")) != match.groups():
                 raise ValueError("SCOPED_FILENAME_MISMATCH")
-            candidates, evidence = project(staged, registry, directory, now=now)
+            detail={}
+            candidates, evidence = project(staged, registry, directory, now=now,diagnostics=detail)
+            reasons.update(detail)
+            if not staged["records"]:reasons["empty_files"]+=1
             if len(candidates) != len(evidence):
                 raise ValueError("SCOPED_PAIR_MISMATCH")
-        except (OSError, ValueError, TypeError, KeyError, AttributeError, StopIteration):
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, StopIteration) as exc:
+            # Allowlisted codes only; do not emit arbitrary exception messages.
+            code=str(exc) if isinstance(exc,ValueError) else ""
+            reasons[code if code in {"REGISTRY_EXPIRED","REGISTRY_SOURCE","REGISTRY_TRANSPORT",
+                "SCOPED_FILENAME_MISMATCH","SCOPED_LEDGER_INVALID","SCOPED_PRIVATE_FILE_UNSAFE",
+                "SCOPED_RECORD_INVALID","SCOPED_DUPLICATE_ID","SCOPED_PAIR_MISMATCH"} else "file_invalid"]+=1
             stats["rejected"] += 1
             continue
         for row, proof in zip(candidates, evidence):
             ident = row["id"]
             seen = instant(proof["observed_at_utc"])
-            if (ident in used or ident != proof["preview_id"] or seen is None
-                or not -30 <= (now-seen).total_seconds() <= 870
+            if ident in used:
+                reasons["duplicate"]+=1
+                continue
+            if (ident != proof["preview_id"] or seen is None
                 or row["price_observed_at_utc"] != proof["observed_at_utc"]):
+                reasons["pair_invalid"]+=1
+                continue
+            if not -30 <= (now-seen).total_seconds() <= 870:
+                reasons["publication_reserve"]+=1
                 continue
             if len(proofs) >= MAX_PUBLIC_RECORDS or len(rows) >= 60_000:
                 break
@@ -117,6 +133,7 @@ def extend(published, visual, directory, registry_path, staging_root, *, now):
             proofs.append(proof)
             used.add(ident)
             admitted[ident] = (row["origin"], row["country"])
+    stats["reasons"]=dict(sorted(reasons.items()))
     if not admitted:
         return published, visual, {}, stats
     result_visual = {**visual, "entries": proofs}

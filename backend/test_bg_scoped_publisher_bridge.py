@@ -58,6 +58,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(row["price_observed_at_utc"],proof["observed_at_utc"])
         self.assertEqual(row["id"],proof["preview_id"])
         self.assertEqual(stats["added"],1)
+        self.assertEqual(stats["reasons"],{"projected":1,"records":1})
         self.assertEqual((self.legacy,self.visual),old)
 
     def test_missing_staging(self):
@@ -94,7 +95,9 @@ class Tests(unittest.TestCase):
         self.assert_legacy(self.run_bridge())
 
     def test_stale_and_reserve(self):
-        self.assert_legacy(self.run_bridge(self.now+timedelta(seconds=875)))
+        result=self.run_bridge(self.now+timedelta(seconds=875))
+        self.assert_legacy(result)
+        self.assertEqual(result[3]["reasons"].get("publication_reserve"),1)
 
     def test_collision_does_not_replace_legacy(self):
         ident=self.staged["records"][0]["preview"]["id"]

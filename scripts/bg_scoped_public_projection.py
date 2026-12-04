@@ -5,11 +5,11 @@ Caller must read owner-only ledgers and the current official registry.
 """
 from datetime import datetime,timedelta,timezone
 from scripts.bg_scoped_evidence import (
-    SCHEMA, MAX_RECORDS, build_record, validated_registry_scope,
+    SCHEMA, MAX_RECORDS, build_record, validated_registry_scope, instant,
 )
 from scripts.catalog_property_identity import build_hotel_index, public_operator_name
 
-def project(staged,registry,directory,*,now):
+def project(staged,registry,directory,*,now,diagnostics=None):
     """Return paired public rows/proofs, never internal source IDs or sessions."""
     if not isinstance(now,datetime) or now.tzinfo is None:
         raise ValueError("CLOCK_REQUIRED")
@@ -22,11 +22,18 @@ def project(staged,registry,directory,*,now):
     hotels=build_hotel_index(directory)
     hotel_rows={str(h["id"]):h for h in directory["hotels"]}
     rows=[]; proofs=[]; seen=set()
+    def count(key):
+        if diagnostics is not None:
+            diagnostics[key]=diagnostics.get(key,0)+1
     for raw in staged["records"]:
+        count("records")
         if not isinstance(raw,dict) or set(raw)!={"preview","route","flight","price"}:
             raise ValueError("SCOPED_RECORD_INVALID")
         record=build_record(scope,raw["route"],raw["flight"],raw["preview"],raw["price"],now=now)
         if record is None:
+            flight=raw["flight"]
+            t=instant(flight.get("flight_checked_at_utc")) if isinstance(flight,dict) else None
+            count("stale" if t is not None and now-t>timedelta(minutes=15) else "proof_invalid")
             continue
         p=record["preview"]; price=record["price"]; uid=p["id"]
         if uid in seen:
@@ -35,14 +42,19 @@ def project(staged,registry,directory,*,now):
         try:
             day=datetime.strptime(p["depart_date"],"%Y-%m-%d").date()
         except (ValueError,TypeError):
+            count("date_invalid")
             continue
         if not now.date()<=day<=now.date()+timedelta(days=730):
+            count("date_invalid")
             continue
         hid=p["hotel_id"]
         if not isinstance(hid,str) or hid not in hotels or hotels[hid][1]!=scope.country:
+            count("hotel_identity")
             continue
         if any(ord(c)<32 or c in "<>{}" for c in p["room"]):
+            count("room_invalid")
             continue
+        count("projected")
         rows.append({
             "id":uid,"hotel_id":hid,"hotel":hotels[hid][0],
             "country":scope.country,"origin":scope.origin,
