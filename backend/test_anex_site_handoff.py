@@ -64,3 +64,32 @@ class Tests(unittest.TestCase):
             self.assertEqual(a.project_file(path,now=self.now,approved=True)["previews"],[])
     def test_wrong_schema(self):
         self.assertEqual(self.project(dict(self.payload,schema="jamaica.anex.api_contract_replay.v1"))["previews"],[])
+
+    def test_readiness_status_and_no_private_read_when_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"evidence.json"
+            self.assertEqual(a.inspect_file(path,now=self.now)[0],"PUBLICATION_DISABLED")
+            self.assertEqual(a.inspect_file(path,now=self.now,approved=True)[0],"PRIVATE_HANDOFF_MISSING")
+            path.write_text(json.dumps(self.payload));path.chmod(0o644)
+            self.assertEqual(a.inspect_file(path,now=self.now,approved=True)[0],"UNSAFE_FILE")
+            path.chmod(0o600)
+            status,feed=a.inspect_file(path,now=self.now,approved=True)
+            self.assertEqual(status,"FRESH_ADMITTED_ROWS")
+            self.assertEqual(len(feed["previews"]),1)
+            status,feed=a.inspect_file(path,now=self.now+timedelta(seconds=901),approved=True)
+            self.assertEqual(status,"ALL_TIMESTAMPS_EXPIRED")
+            self.assertEqual(feed["previews"],[])
+
+    def test_readiness_distinguishes_empty_invalid_and_unverified(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"evidence.json"
+            for payload,expected in [
+                (dict(self.payload,schema="demo"),"INVALID_SCHEMA"),
+                (dict(self.payload,publication_approved=False),"SOURCE_OR_PUBLICATION_UNVERIFIED"),
+                (dict(self.payload,rows=[]),"NO_ROWS"),
+                (dict(self.payload,rows=None),"INVALID_ROWS"),
+                (dict(self.payload,rows=[dict(self.row,synthetic=True)]),"NO_ELIGIBLE_ROWS")]:
+                path.write_text(json.dumps(payload));path.chmod(0o600)
+                status,feed=a.inspect_file(path,now=self.now,approved=True)
+                self.assertEqual(status,expected)
+                self.assertEqual(feed["previews"],[])

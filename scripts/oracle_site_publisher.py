@@ -860,9 +860,10 @@ def optional_pegas_projection(*,now):
 def optional_anex_projection(*,now):
     root=str(CHECKOUT)
     if root not in sys.path:sys.path.insert(0,root)
-    from backend.anex_site_handoff import project_file
-    feed=project_file(RUNROOT/"private-anex-site"/"evidence.json",now=now,
-                      approved=os.environ.get("JAMAICA_ENABLE_ANEX_SITE_HANDOFF")=="yes")
+    from backend.anex_site_handoff import inspect_file
+    status,feed=inspect_file(RUNROOT/"private-anex-site"/"evidence.json",now=now,
+                             approved=os.environ.get("JAMAICA_ENABLE_ANEX_SITE_HANDOFF")=="yes")
+    log("JAMAICA_ANEX_HANDOFF_STATUS",status)
     log("JAMAICA_ANEX_PUBLIC_COUNT",len(feed["previews"]))
     return feed
 

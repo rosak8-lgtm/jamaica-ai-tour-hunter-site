@@ -108,25 +108,51 @@ def project(payload, *, now, approved=False):
                       previews=sorted(unique.values(), key=lambda r: (r["price_reference_rub"], r["depart_date"], r["id"])))
     return result
 
-def project_file(path, *, now, approved=False):
+def inspect_file(path, *, now, approved=False):
+    """Read-only private handoff audit. Return only bounded status and public feed.
+
+    A valid file is not itself proof that an adapter is authorized or live.
+    Do not read any private file when the production gate is off.
+    """
+    result=empty(now)
     if not approved:
-        return empty(now)
+        return "PUBLICATION_DISABLED",result
     try:
-        parent = path.parent
-        st = parent.lstat()
-        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
-            return empty(now)
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        try:
-            st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077 or st.st_nlink != 1 or st.st_size > MAX_BYTES:
-                return empty(now)
-            with os.fdopen(fd, "rb", closefd=False) as stream:
-                raw = stream.read(MAX_BYTES + 1)
-            if len(raw) > MAX_BYTES:
-                return empty(now)
-            return project(json.loads(raw), now=now, approved=True)
-        finally:
-            os.close(fd)
-    except (OSError, ValueError, TypeError, UnicodeError, OverflowError):
-        return empty(now)
+        parent=path.parent
+        st=parent.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode & 0o077:
+            return "UNSAFE_DIRECTORY",result
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as stream:
+            st=os.fstat(stream.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode & 0o077 or st.st_nlink!=1 or not 2<=st.st_size<=MAX_BYTES:
+                return "UNSAFE_FILE",result
+            raw=stream.read(MAX_BYTES+1)
+        if len(raw)>MAX_BYTES:
+            return "UNSAFE_FILE",result
+        payload=json.loads(raw)
+        if not isinstance(payload,dict) or payload.get("schema")!=SCHEMA:
+            return "INVALID_SCHEMA",result
+        if payload.get("source_verified") is not True or payload.get("publication_approved") is not True:
+            return "SOURCE_OR_PUBLICATION_UNVERIFIED",result
+        rows=payload.get("rows")
+        if not isinstance(rows,list) or len(rows)>MAX_ROWS:
+            return "INVALID_ROWS",result
+        if not rows:
+            return "NO_ROWS",result
+        result=project(payload,now=now,approved=True)
+        if result["previews"]:
+            return "FRESH_ADMITTED_ROWS",result
+        # Do not infer that all missing rows are expired: check the exact
+        # timestamp independently, leaving other validation failures distinct.
+        stamps=[stamp(row.get("observed_at_utc")) if isinstance(row,dict) else None for row in rows]
+        if all(t is not None and (now-t).total_seconds()>900 for t in stamps):
+            return "ALL_TIMESTAMPS_EXPIRED",result
+        return "NO_ELIGIBLE_ROWS",result
+    except FileNotFoundError:
+        return "PRIVATE_HANDOFF_MISSING",empty(now)
+    except (OSError,ValueError,TypeError,UnicodeError,OverflowError,RecursionError):
+        return "PRIVATE_HANDOFF_INVALID",empty(now)
+
+def project_file(path, *, now, approved=False):
+    return inspect_file(path,now=now,approved=approved)[1]
