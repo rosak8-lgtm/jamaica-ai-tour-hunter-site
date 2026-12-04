@@ -984,7 +984,13 @@ def publish(env):
     hotel_history=checked_hotels.build(previous_hotels,published["previews"],visual_public,hotel_index,now=datetime.now(timezone.utc))
     hotel_history_changed=hotel_history!=previous_hotels
     log("JAMAICA_HISTORICAL_HOTELS_V114",len(hotel_history["rows"]))
-    published["source_calendar_hints"]=source_calendar_hints.collect(BOT_STATE,directory,read_owner_json,datetime.now(timezone.utc))
+    calendar_diagnostics={}
+    published["source_calendar_hints"]=source_calendar_hints.collect(
+        BOT_STATE,directory,read_owner_json,datetime.now(timezone.utc),
+        diagnostics=calendar_diagnostics)
+    for country,reason in calendar_diagnostics.items():
+        log("JAMAICA_SOURCE_CALENDAR_STATUS",json.dumps(
+            {"country":country,"status":reason},ensure_ascii=False,separators=(",",":")))
     log("JAMAICA_SOURCE_CALENDAR_HINT_COUNTRIES",len(published["source_calendar_hints"]["countries"]))
     public_root,public_chunks=make_sharded_catalog(published)
     validate(public_root,directory,allow_empty=True,allow_browser_prices=True,scoped_ids=scoped_ids)
