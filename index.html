@@ -1486,6 +1486,9 @@ function renderTourPreviews(reset=true){
    const details=el("a","btn btnWhite","Посмотреть тур →");
    details.href=(isApplicationReference(x)?"application-detail.html?id=":"preview.html?id=")+encodeURIComponent(x.id)+partySuffix;
    priceBox.append(details);
+   const request=el("a","btn btnWhite","Уточнить цену у менеджера");
+   request.href=details.href+"#agencyRequest";
+   priceBox.append(request);
     if(grouped){
      const g=groupsByKey.get(window.JamaicaCommercial.key(x)),min=window.JamaicaCommercial.minimum(g.rows,r=>partyTwoAdults?referencePrice(r):null);
      const variants=el("details","commercialVariants");variants.append(el("summary","",g.rows.length+" вариантов"+(min.amount===null?"":" · от "+min.amount.toLocaleString("ru-RU")+" ₽")));

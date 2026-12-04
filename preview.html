@@ -73,6 +73,7 @@ h1{font-size:clamp(29px,4vw,43px);line-height:1.12;margin:10px 0}h2{font-size:22
    </section>
   </aside>
  </div>
+ <section id="agencyRequest" class="card" hidden aria-labelledby="agencyRequestTitle"><h2 id="agencyRequestTitle">Запросить точную стоимость у менеджера</h2><p>Скопируйте параметры тура и отправьте их на почту агентства. Менеджер проверит цену и места.</p><textarea readonly rows="7" aria-label="Параметры запроса" style="width:100%;font:inherit"></textarea><p><button type="button" style="border:1px solid #007f86;border-radius:8px;padding:10px 14px;background:#007f86;color:white;font:inherit;cursor:pointer">Скопировать параметры тура</button></p><p role="status" aria-live="polite"></p><p><a href="mailto:jamaica.ta@mail.ru">Открыть почту</a> · <a href="tel:+79025695094">Позвонить в JAMAICA</a></p><p>Не отправляйте паспорт или данные банковской карты. Это запрос расчёта, не бронирование.</p></section>
  <section class="card" id="alternativesSection" aria-labelledby="alternativesTitle"><h2 id="alternativesTitle">Другие вылеты</h2>
   <p class="sub" id="alternativesStatus" role="status" aria-live="polite">Проверяем весь опубликованный каталог по направлениям…</p>
   <div id="alternatives" class="other"></div>
@@ -87,6 +88,7 @@ h1{font-size:clamp(29px,4vw,43px);line-height:1.12;margin:10px 0}h2{font-size:22
 <script src="./scripts/country-offer-balance.js"></script>
 <script src="./scripts/preview-alternatives.js"></script>
 <script src="./scripts/customer-inquiry.js"></script>
+<script src="./scripts/agency-request.js"></script>
 <script>
 (function(){
 "use strict";
@@ -123,6 +125,7 @@ function showTripDetails(visible){
 }
 function showUnavailable(title,summary){
  activeSelection=null;
+ agencyRequest.clear();
  showTripDetails(false);
  $("heading").textContent=title;
  $("subtitle").textContent=summary;
@@ -132,6 +135,7 @@ function showUnavailable(title,summary){
 }
 function showSelection(p,feed){
   showTripDetails(true);
+  agencyRequest.refresh();
   $("heading").textContent=p.country+" — "+p.hotel;
   $("quoteLink").href="quote.html?preview="+encodeURIComponent(p.id)+Travelers.suffix(rooms);
   $("subtitle").textContent=p.resort||p.country;
@@ -227,6 +231,7 @@ function showAlternatives(){
 }
 let selectedProofs=new Map();
 let activeSelection=null;
+const agencyRequest=window.JamaicaAgencyRequest.mount($("agencyRequest"),()=>activeSelection,()=>Travelers.description(rooms),selectedIsCurrent);
 void window.JamaicaCustomerInquiry.mount($("customerInquiry"),{getSelection:()=>activeSelection,rooms,isCurrent:row=>window.JamaicaPublicVisualPolicy.eligible(row,selectedProofs)&&row.depart_date>new Date().toISOString().slice(0,10)});
 function selectedIsCurrent(found){
  if(found.bookable!==false||found.quote_verified!==false||

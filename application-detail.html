@@ -27,26 +27,29 @@ nav{background:#35194f;color:white;padding:18px max(18px,calc((100% - 920px)/2))
 <textarea id="selection" readonly rows="7" aria-label="Параметры путешествия"></textarea>
 <button id="copy" type="button">Скопировать параметры</button>
 <p id="copyStatus" role="status" aria-live="polite"></p></section>
+<section id="agencyRequest" class="card" hidden aria-labelledby="agencyRequestTitle"><h2 id="agencyRequestTitle">Запросить точную стоимость у менеджера</h2><p>Скопируйте параметры тура и отправьте их на почту агентства. Менеджер проверит цену и места.</p><textarea readonly rows="7" aria-label="Параметры запроса" style="width:100%;font:inherit"></textarea><p><button type="button" style="border:1px solid #007f86;border-radius:8px;padding:10px 14px;background:#007f86;color:white;font:inherit;cursor:pointer">Скопировать параметры тура</button></p><p role="status" aria-live="polite"></p><p><a href="mailto:jamaica.ta@mail.ru">Открыть почту</a> · <a href="tel:+79025695094">Позвонить в JAMAICA</a></p><p>Не отправляйте паспорт или данные банковской карты. Это запрос расчёта, не бронирование.</p></section>
 <section id="agencyContact" aria-labelledby="agencyContactHeading"><h2 id="agencyContactHeading">Связаться с JAMAICA</h2><p><a href="tel:+79025695094">Позвонить: +7 902 569-50-94</a> · <a href="mailto:jamaica.ta@mail.ru">Написать: jamaica.ta@mail.ru</a></p><p>Менеджер уточнит стоимость, даты и наличие. Звонок или письмо не является бронированием. Не отправляйте паспортные данные или реквизиты карты для предварительного расчёта.</p></section>
 </main><footer>JAMAICA · Для оформления требуются новая проверка, договор и подключённый защищённый сервис оплаты. · <a href="./privacy.html">Политика обработки персональных данных</a></footer>
 <script src="./scripts/traveler-party.js"></script>
 <script src="./scripts/application-reference.js"></script>
 <script src="./scripts/customer-inquiry.js"></script>
+<script src="./scripts/agency-request.js"></script>
 <script>
 (function(){
 "use strict";
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search);
 const id=params.get("id")||"",T=window.JamaicaTravelers,rooms=T.fromQuery(params),R=window.JamaicaApplicationReference;
 let selected=null,loading=false;
+const agencyRequest=window.JamaicaAgencyRequest.mount($("agencyRequest"),()=>selected,()=>T.description(rooms),row=>R.eligible(row)&&row.depart_date>new Date().toISOString().slice(0,10));
 void window.JamaicaCustomerInquiry.mount($("customerInquiry"),{getSelection:()=>selected,rooms,isCurrent:row=>row.id.startsWith('pg_')&&R.eligible(row)&&row.depart_date>new Date().toISOString().slice(0,10)});
 function clear(message){
- selected=null;$("details").hidden=true;$("save").hidden=true;
+ selected=null;agencyRequest.clear();$("details").hidden=true;$("save").hidden=true;
  $("selection").value="";$("price").textContent="";$("facts").replaceChildren();
  $("heading").textContent="Выбранный вариант недоступен";$("status").textContent=message;
 }
 function fact(key,value){const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=key;dd.textContent=value;$("facts").append(dt,dd);}
 function display(row){
- selected=row;$("heading").textContent=row.country+" · "+row.hotel;
+ selected=row;agencyRequest.refresh();$("heading").textContent=row.country+" · "+row.hotel;
  const pair=T.isTwoAdults(rooms);
  $("status").textContent=pair?"В каталоге есть свежая цена за двух взрослых. Для покупки требуется повторный расчёт.":"Для выбранного состава туристов требуется отдельный расчёт.";
  $("facts").replaceChildren();

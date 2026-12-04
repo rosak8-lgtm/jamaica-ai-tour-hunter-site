@@ -26,6 +26,7 @@ jobs:
           node scripts/test-departure-geo.mjs
           node scripts/test-search-recovery.mjs
           node scripts/test-application-reference.mjs
+          node scripts/test-agency-request.mjs
           node scripts/test-catalog-shards.mjs
           node scripts/test-country-offer-balance.mjs
           node scripts/test-month-offer-filters.mjs
