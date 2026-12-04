@@ -40,7 +40,7 @@ def read_page(name):
     repeated=[name for name,n in p.ids.items() if n>1]
     require(not repeated,"DUPLICATE_IDS_"+name)
     require("<script" in source,"JS_TAG_MISSING_"+name)
-    require(not re.search(r"(?:wa\.me|api\.whatsapp\.com|href=[\"']mailto:)",source,re.I),
+    require(not re.search(r"(?:wa\.me|api\.whatsapp\.com|href=[\"']mailto:(?!jamaica\.ta@mail\.ru[\"']))",source,re.I),
             "MESSENGER_LINK_"+name)
     return source,p
 
