@@ -7,3 +7,5 @@ Production prerequisites: настоящий аутентификатор сес
 API на этом этапе только для точного состава 2 взрослых (BG p_). ANEX an_ и остальные составы не подменяются расчётом пары. Семейный price-only API и интеграция ANEX остаются отдельными задачами. Никакой реальной активации, endpoint или домен не выдумывается.
 
 Тестирование: python3 -B -m unittest -v backend.test_preview_quote_api. Тестовый адаптер из существующих unit fixtures, без сети.
+
+S10: optional quote_lookup=repo.get_offer_for_buyer enables authenticated GET /v1/private-quotes/<tour_id> for a previously generated, unexpired private quote. Lookup never calls the supplier, never extends expiry and does not return buyer or internal hotel IDs. Without an injected lookup the route fails closed. Real session verifier and deployment remain required.

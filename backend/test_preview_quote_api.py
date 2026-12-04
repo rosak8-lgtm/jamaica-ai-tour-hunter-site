@@ -2,6 +2,7 @@
 import io
 import json
 import unittest
+from datetime import datetime,timezone,timedelta
 from contextlib import contextmanager
 from backend.preview_quote_api import create_app, RateHold, ORIGIN, ROUTE
 from backend.preview_quote_engine import PreviewQuoteEngine
@@ -20,7 +21,8 @@ class Tests(unittest.TestCase):
         self.grants.append((buyer,preview))
         yield
     def call(self,*,body=None,raw=None,enabled=True,origin=ORIGIN,token=None,method="POST",path=ROUTE):
-        app=create_app(self.engine,lambda t:"buyer_12345678" if t==self.token else None,self.permit,enabled=enabled)
+        app=create_app(self.engine,lambda t:("buyer_12345678" if t==self.token else "other_buyer_987" if t=="y"*48 else None),self.permit,enabled=enabled,
+                       quote_lookup=lambda key,buyer:self.repo.private.get(key))
         raw=json.dumps(self.body if body is None else body).encode() if raw is None else raw
         env={"PATH_INFO":path,"REQUEST_METHOD":method,"HTTP_ORIGIN":origin,
              "HTTP_AUTHORIZATION":"Bearer "+(self.token if token is None else token),
@@ -75,3 +77,32 @@ class Tests(unittest.TestCase):
     def test_large_body(self):
         self.assertEqual(self.call(raw=b"x"*2049)[0],413)
         self.assertEqual(self.grants,[])
+
+    def private_path(self):
+        status,body,_=self.call()
+        self.assertEqual(status,200)
+        return "/v1/private-quotes/"+body["offer_id"]
+    def test_private_quote_owner_and_no_supplier_call(self):
+        path=self.private_path()
+        status,body,headers=self.call(method="GET",path=path)
+        self.assertEqual(status,200)
+        self.assertEqual(body["offer"]["total_rub"],100000)
+        self.assertNotIn("buyer_id",body["offer"])
+        self.assertNotIn("hotel_id",body["offer"])
+        self.assertEqual(headers["Cache-Control"],"no-store")
+        self.assertEqual(len(self.supplier.calls),1)
+        self.assertEqual(len(self.grants),1)
+    def test_private_quote_wrong_buyer_and_expired(self):
+        path=self.private_path()
+        self.assertEqual(self.call(method="GET",path=path,token="y"*48)[0],404)
+        self.assertEqual(self.call(method="GET",path=path,token="x"*48)[0],401)
+        offer=next(iter(self.repo.private.values()))
+        offer["expires_at"]=(datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat()
+        self.assertEqual(self.call(method="GET",path=path)[0],404)
+        self.assertEqual(len(self.supplier.calls),1)
+    def test_private_quote_no_side_effect_and_disabled(self):
+        path=self.private_path()
+        self.assertEqual(self.call(method="POST",path=path)[0],405)
+        self.assertEqual(self.call(method="GET",path=path,enabled=False)[0],503)
+        self.assertEqual(len(self.repo.private),1)
+        self.assertEqual(len(self.supplier.calls),1)
