@@ -52,3 +52,31 @@ const detail=fs.readFileSync("application-detail.html","utf8");
 assert.ok(detail.includes("T.isTwoAdults(rooms)")&&detail.includes("R.eligible(selected)"));
 assert.ok(!detail.includes("/v1/")&&!detail.includes("checkout.html"));
 console.log("JAMAICA_V53_COMBINED_REFERENCE_POLICY_PASS");
+
+
+const an={...row,id:"an_"+"b".repeat(24),status:"ANEX_RECALCULATED_PRICE_REFERENCE_ONLY",price_source:"ANEX_AGENT_RECALCULATION",
+ evidence:{evidence_type:"AUTHORIZED_LIVE_OPERATOR_RESPONSE",synthetic:false,observed_at_utc:stamp,
+ flight_filter_verified:true,no_stop_sale_filter_verified:true,cheapest_eligible_selected:true,outbound_transfer_confirmed:true,return_transfer_confirmed:true,recalculated_total_observed:true,mandatory_fees_included:true,same_itinerary_verified:true}};
+const af={schema:"jamaica.anex-reference-catalog.v1",source_verified:true,publication_approved:true,bookable:false,quote_verified:false,refreshed_at_utc:stamp,previews:[an]};
+assert.equal(A.parseAnex(af,now).length,1);
+assert.equal(A.parse({...feed,previews:[an]},now).length,0);
+assert.equal(A.parseAnex({...af,previews:[row]},now).length,0);
+for(const patch of [{source_verified:false},{publication_approved:false},{bookable:true},{previews:[an,an]}])assert.equal(A.parseAnex({...af,...patch},now).length,0);
+for(const key of ["flight_filter_verified","no_stop_sale_filter_verified","cheapest_eligible_selected","outbound_transfer_confirmed","return_transfer_confirmed","recalculated_total_observed","mandatory_fees_included","same_itinerary_verified"])assert.equal(A.eligible({...an,evidence:{...an.evidence,[key]:false}},now),false);
+assert.equal(A.eligible({...an,evidence:{...an.evidence,synthetic:true}},now),false);
+assert.equal(A.eligible({...an,price_reference_party:"FAMILY"},now),false);
+assert.equal(A.eligible({...an,country:"Вьетнам",nights:60},now),false);
+assert.equal(A.eligible(an,now+900001),false);
+const current=JSON.parse(fs.readFileSync("anex-reference.json","utf8"));
+assert.equal(current.bookable,false);
+assert.equal(current.quote_verified,false);
+if(current.publication_approved!==true||current.source_verified!==true)assert.deepEqual(current.previews,[]);
+else assert.equal(A.parseAnex(current,Date.parse(current.refreshed_at_utc)).length,current.previews.length);
+const originalFetch=globalThis.fetch;
+let urls=[];
+try{
+ globalThis.fetch=async u=>{urls.push(u);return {ok:true,json:async()=>af};};
+ assert.equal((await A.load()).length,1);
+ assert.deepEqual(urls,["./anex-reference.json"]);
+}finally{globalThis.fetch=originalFetch;}
+console.log("JAMAICA_S03_ANEX_REFERENCE_POLICY_PASS");

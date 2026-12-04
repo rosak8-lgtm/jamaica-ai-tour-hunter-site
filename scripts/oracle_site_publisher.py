@@ -120,7 +120,7 @@ def normalize_public_catalog_modes(root):
             raise CatalogHold("UNSAFE_PUBLIC_CATALOG_DIRECTORY")
     secure_dir(root)
     paths=[root/name for name in ("tour-previews.json",PUBLIC_VISUAL_PATH,
-                                 "application-reference.json","inquiry-config.json",checked_dates.FILENAME,checked_hotels.FILENAME)]
+                                 "application-reference.json","anex-reference.json","inquiry-config.json",checked_dates.FILENAME,checked_hotels.FILENAME)]
     shard_dir=root/SHARD_FOLDER
     if shard_dir.exists() or shard_dir.is_symlink():
         secure_dir(shard_dir)
@@ -839,6 +839,9 @@ def optional_pegas_projection(*,now):
     """Explicitly enabled only after a trusted browser producer is accepted.
     Missing or malformed private evidence yields an empty PEGAS feed, not BG failure.
     """
+    if os.environ.get("JAMAICA_PEGAS_SITE_STOP","yes")!="no":
+        return {"schema":"jamaica.pegas-reference-catalog.v1","refreshed_at_utc":now.isoformat(),
+                "bookable":False,"quote_verified":False,"previews":[]}
     if os.environ.get("JAMAICA_ENABLE_PEGAS_SITE_HANDOFF")!="yes":
         return None
     root=str(CHECKOUT)
@@ -847,6 +850,15 @@ def optional_pegas_projection(*,now):
     status,feed=project_file(RUNROOT/"private-pegas-site"/"evidence.json",now=now)
     log("JAMAICA_PEGAS_HANDOFF_STATUS",status)
     log("JAMAICA_PEGAS_PUBLIC_COUNT",len(feed["previews"]))
+    return feed
+
+def optional_anex_projection(*,now):
+    root=str(CHECKOUT)
+    if root not in sys.path:sys.path.insert(0,root)
+    from backend.anex_site_handoff import project_file
+    feed=project_file(RUNROOT/"private-anex-site"/"evidence.json",now=now,
+                      approved=os.environ.get("JAMAICA_ENABLE_ANEX_SITE_HANDOFF")=="yes")
+    log("JAMAICA_ANEX_PUBLIC_COUNT",len(feed["previews"]))
     return feed
 
 def publish(env):
@@ -1006,9 +1018,17 @@ def publish(env):
                        previous_pegas.get("previews")!=pegas_feed["previews"] or
                        previous_pegas.get("bookable") is not False or
                        previous_pegas.get("quote_verified") is not False)
+    anex_feed=optional_anex_projection(now=datetime.now(timezone.utc))
+    anex_path=CHECKOUT/"anex-reference.json"
+    if anex_path.is_symlink():raise CatalogHold("UNSAFE_ANEX_PUBLIC_PATH")
+    try:
+        previous_anex=json.loads(anex_path.read_text(encoding="utf-8"))
+    except (OSError,ValueError,UnicodeError):
+        previous_anex={}
+    anex_changed=not isinstance(previous_anex,dict) or any(previous_anex.get(k)!=v for k,v in anex_feed.items() if k!="refreshed_at_utc")
     changed_dir=bool(run(["git","status","--porcelain","--","destination-directory.json"],
                          cwd=CHECKOUT,env=env).stdout.strip())
-    if not changed_dir and not visual_changed and not pegas_changed and not history_changed and not hotel_history_changed and not needs_publish(previous,public_root):
+    if not changed_dir and not visual_changed and not pegas_changed and not anex_changed and not history_changed and not hotel_history_changed and not needs_publish(previous,public_root):
         save_recent_source_cache(next_cache) if next_cache is not None else None
         log("JAMAICA_ORACLE_PUBLISH","NO_CHANGE_GITHUB_COMMIT_SKIPPED")
         return
@@ -1058,6 +1078,11 @@ def publish(env):
         if len(data)>8_000_000:raise CatalogHold("PEGAS_PUBLIC_FEED_TOO_LARGE")
         pegas_path.write_bytes(data)
         paths.append("application-reference.json")
+    if anex_changed:
+        data=json.dumps(anex_feed,ensure_ascii=False,separators=(",",":")).encode("utf-8")+b"\n"
+        if len(data)>8_000_000:raise CatalogHold("ANEX_PUBLIC_FEED_TOO_LARGE")
+        anex_path.write_bytes(data)
+        paths.append("anex-reference.json")
     normalize_public_catalog_modes(CHECKOUT)
     run(["git","add","-A","--",*paths],cwd=CHECKOUT,env=env)
     staged=run(["git","diff","--cached","--quiet"],cwd=CHECKOUT,env=env,check=False)
