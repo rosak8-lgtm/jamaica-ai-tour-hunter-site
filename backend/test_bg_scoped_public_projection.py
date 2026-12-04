@@ -64,6 +64,14 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.data,before)
         self.data["records"]=[]
         self.assertEqual(self.run_projection(),([],[]))
+    def test_diagnostics_expiry_and_identity(self):
+        stats={}
+        self.assertEqual(project(self.data,self.reg,self.directory,now=self.now+timedelta(minutes=16),diagnostics=stats),([],[]))
+        self.assertEqual(stats,{"records":1,"stale":1})
+        self.directory["hotels"][0]["country"]="Китай"
+        stats={}
+        self.assertEqual(project(self.data,self.reg,self.directory,now=self.now,diagnostics=stats),([],[]))
+        self.assertEqual(stats,{"records":1,"hotel_identity":1})
     def test_wrong_registry(self):
         self.reg["pairs"]=[]
         with self.assertRaises(ValueError):self.run_projection()
