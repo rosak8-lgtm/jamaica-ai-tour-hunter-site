@@ -66,3 +66,17 @@ console.log("JAMAICA_S15_CALENDAR_ONLY_PASS");
 assert.ok(index.includes('for(const d of dates)')&&index.includes('Дата вылета по календарю источника')&&!index.includes('(entry?.calendar_dates||[]).slice(0,12)'),"All admitted source dates must be selectable");
 assert.ok(index.includes('selectedNights.clear();for(const n of d.nights)selectedNights.add(n);'),"Source calendar selection must apply admitted durations");
 console.log("JAMAICA_S16_CALENDAR_SELECTION_PASS");
+
+const clock=Date.parse("2026-12-07T16:30:00Z"); // Dec 8 in Irkutsk
+const calendarOnly={schema:"jamaica.tour-previews.v1",source_calendar_hints:{
+ classification:"SOURCE_CALENDAR_ONLY_NOT_OFFERS",origin:"Иркутск",countries:[
+ {country:"Индия",observed_at_utc:new Date(clock).toISOString(),dates:[
+  {date:"2026-12-08",nights:[5]},{date:"2026-12-09",nights:[7]},
+  {date:"2027-02-30",nights:[8]}]}]}};
+assert.deepEqual(Array.from(parse(calendarOnly,clock)[0].calendar_dates,r=>r.date),["2026-12-09"]);
+assert.equal(parse(calendarOnly,clock+7200001).length,0);
+const mixed={...calendarOnly,search_coverage:{countries:[{country:"Индия",source_rows_observed:8,sampled_departure_months:["2026-12"]}]}};
+assert.equal(parse(mixed,clock)[0].calendar_dates.length,1);
+assert.equal(parse(mixed,clock+7200001)[0].calendar_dates,undefined);
+assert.ok(index.includes("let changed=refreshSourceCoverage(now)")&&index.includes("item.calendar_dates?.length?"),"Open tabs expire calendars and distinguish calendar-only metadata from current offers");
+console.log("JAMAICA_S21_BG_CALENDAR_FRESHNESS_PASS");
