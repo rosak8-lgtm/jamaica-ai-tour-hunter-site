@@ -1023,7 +1023,14 @@ def publish(env):
         new["source_scope"]["last_24h_unrechecked_previews"])
     log("JAMAICA_RECENT_UNRECHECKED_COUNTRIES",
         new["source_scope"]["last_24h_unrechecked_countries"])
-    log("JAMAICA_ORACLE_INDICATIVE_RUB_COUNT",sum(type(x["price_reference_rub"]) is int for x in new["previews"]))
+    # Keep the legacy source counter for existing log consumers. The public
+    # price count must reflect the exact-proof overlay and scoped admission,
+    # not the deliberately unpriced source candidate feed.
+    source_price_count=sum(type(x["price_reference_rub"]) is int for x in new["previews"])
+    log("JAMAICA_ORACLE_INDICATIVE_RUB_COUNT",source_price_count)
+    log("JAMAICA_SOURCE_INDICATIVE_RUB_COUNT",source_price_count)
+    log("JAMAICA_PUBLIC_INDICATIVE_RUB_COUNT",published["indicative_two_adult_rub_count"])
+    log("JAMAICA_PUBLIC_UNPRICED_COUNT",len(published["previews"])-published["indicative_two_adult_rub_count"])
     pegas_feed=optional_pegas_projection(now=datetime.now(timezone.utc))
     pegas_path=CHECKOUT/"application-reference.json"
     pegas_changed=False
