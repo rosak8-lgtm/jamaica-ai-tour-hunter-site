@@ -38,7 +38,7 @@ assert.equal(visual.bookable,false);
 assert.ok(page.includes('id="visualProofOnly"')&&
  page.includes('id="visualProofNotice"')&&
  page.includes('scripts/visual-selection.js')&&
- page.includes('window.JamaicaPublicVisualPolicy.filter(previewRecords,visualProofs)')&&
+ page.includes('window.JamaicaPublicVisualPolicy.filter(previewRecords,visualProofs,now)')&&
  page.includes('const proofReady=loadVisualProofs(false);')&&
  page.includes('await Promise.all([proofReady,loadTourPreviews(proofReady)]);'));
 assert.ok(page.includes('Карта')||page.includes('Страны')||page.includes('страны'),
