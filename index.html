@@ -593,7 +593,12 @@ if(location.hash==="#hotels")openHotelDirectory();
 let previewRecords=[],previewVisible=0;
 let hourlyCheckedPayload=null;
 let historicalHotelPayload=null,historicalHotelLoad=null,historicalHotelLoadedAt=0,historicalHotelLimit=24;
-let lastSourceCoverage=[];
+let lastSourceCoverage=[],sourceCoveragePayload=null;
+function refreshSourceCoverage(now=Date.now()){
+ const next=window.JamaicaSourceCoverage.parse(sourceCoveragePayload,now);
+ const changed=JSON.stringify(next)!==JSON.stringify(lastSourceCoverage);
+ lastSourceCoverage=next;return changed;
+}
 let sourceCoverageFirstExpanded=false;
 let visualProofs=new Map();
 let applicationRows=[];
@@ -666,6 +671,7 @@ function otherOriginCountryOptions(rows,origin,allowed){
     a.origin.localeCompare(b.origin,"ru")||a.country.localeCompare(b.country,"ru"));
 }
 function sourceFilterOptions(){
+ refreshSourceCoverage();
  const origin=$("departure").value.trim().toLocaleLowerCase("ru");
  const rows=verifiedRows();
  const resorts=new Set(),lengths=new Set();
@@ -1036,6 +1042,7 @@ function renderMonthShortcuts(){
  $("quickMonths").replaceChildren(buttons);
 }
 function renderSourceScanCoverage(){
+ refreshSourceCoverage();
  const root=$("sourceSearchCoverage"),chips=$("sourceSearchCountryChips");
  const countries=$("departure").value==="Иркутск"?lastSourceCoverage:[];
  root.hidden=!countries.length;
@@ -1050,7 +1057,7 @@ function renderSourceScanCoverage(){
  for(const item of countries){
    const count=counts.get(item.country)||0;
    const button=el("button","sourceSearchChip",
-     item.country+" · "+(count?count.toLocaleString("ru-RU")+" вар.":item.calendar_only?"календарь, без цены":"в поиске"));
+     item.country+" · "+(count?count.toLocaleString("ru-RU")+" вар.":item.calendar_dates?.length?"календарь, без цены":"в поиске"));
    button.type="button";
    button.setAttribute("aria-label","Искать путешествия: "+item.country+(count?", свежих вариантов: "+count:", свежих проверенных вариантов пока нет"));
    button.setAttribute("aria-pressed",String(selected===item.country));
@@ -1816,6 +1823,8 @@ async function loadTourPreviews(proofReady=Promise.resolve()){
     ". Статус: "+(previewPriceFresh?"свежая":previewPriceListed?"старше 30 минут, цена могла измениться":"устарела, требуется новое обновление")+
     ". Каталог обновляется автоматически.";
   const coverage=Array.isArray(data.countries_status)?data.countries_status.filter(x=>x&&typeof x.country==="string"):[];
+  sourceCoveragePayload={schema:data.schema,search_coverage:data.search_coverage,
+    countries_status:data.countries_status,source_calendar_hints:data.source_calendar_hints};
   lastSourceCoverage=window.JamaicaSourceCoverage.parse(data);
 
   const withTours=new Set(data.previews.map(x=>x&&x.country).filter(Boolean));
@@ -2042,7 +2051,7 @@ setInterval(()=>{
  const now=Date.now();
  renderHourlyCheckedDates();
  if($("historicalHotels").open){renderHistoricalHotels();void loadHistoricalHotels();}
- let changed=false;
+ let changed=refreshSourceCoverage(now);
  const previousApplicationCount=applicationRows.length;
  applicationRows=applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x,now));
  if(previousApplicationCount!==applicationRows.length)changed=true;
