@@ -5,7 +5,8 @@ must not interrupt the existing Irkutsk catalog. Only the local bot can write
 the owner-only staging contract; a search registry alone never yields cards.
 """
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json
 import os
@@ -19,6 +20,7 @@ from scripts.bot_visual_sidecar import MAX_PUBLIC_RECORDS, validate_public_feed
 NAME = re.compile(r"([0-9]{7,20})-([0-9]{7,20})\.json\Z")
 MAX_FILES = 1000
 MAX_READ_BYTES = 64_000_000
+MAX_LOCAL_WORKERS = 3
 
 def private_json(path, limit):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -69,6 +71,15 @@ def extend(published, visual, directory, registry_path, staging_root, *, now):
         rp = Path(registry_path)
         private_directory(rp.parent)
         registry, _ = private_json(rp, 4_000_000)
+        # Same freshness gate as validated_registry_scope: avoid opening
+        # staging files if every scope is already blocked.
+        seen=instant(registry.get("observed_at_utc"))
+        if registry.get("source")!="BG_FLTX":
+            stats.update(status="REGISTRY_HOLD",reasons={"REGISTRY_SOURCE":1})
+            return published, visual, {}, stats
+        if seen is None or not -timedelta(minutes=1)<=now-seen<=timedelta(days=1):
+            stats.update(status="REGISTRY_HOLD",reasons={"REGISTRY_EXPIRED":1})
+            return published, visual, {}, stats
         entries = []
         with os.scandir(root) as scan:
             for item in scan:
@@ -87,52 +98,65 @@ def extend(published, visual, directory, registry_path, staging_root, *, now):
     used = {r["id"] for r in rows} | {p["preview_id"] for p in proofs}
     admitted = {}
     remaining = MAX_READ_BYTES
-    for _, name in sorted(entries, reverse=True):
-        if len(proofs) >= MAX_PUBLIC_RECORDS or len(rows) >= 60_000:
-            break
-        if remaining < 2:
-            stats["status"] = "READ_BUDGET_REACHED"
-            break
-        stats["files"] += 1
+    ordered=sorted(entries,reverse=True)
+    def read_project(job):
+        name,limit=job
+        size=limit  # Failed reads conservatively charge the reserved budget.
         try:
-            staged, size = private_json(root / name, min(MAX_BYTES, remaining))
-            remaining -= size
-            match = NAME.fullmatch(name)
-            if (staged.get("origin_id"), staged.get("country_id")) != match.groups():
+            staged,size=private_json(root/name,limit)
+            if (staged.get("origin_id"),staged.get("country_id"))!=NAME.fullmatch(name).groups():
                 raise ValueError("SCOPED_FILENAME_MISMATCH")
             detail={}
-            candidates, evidence = project(staged, registry, directory, now=now,diagnostics=detail)
-            reasons.update(detail)
-            if not staged["records"]:reasons["empty_files"]+=1
-            if len(candidates) != len(evidence):
-                raise ValueError("SCOPED_PAIR_MISMATCH")
-        except (OSError, ValueError, TypeError, KeyError, AttributeError, StopIteration) as exc:
-            # Allowlisted codes only; do not emit arbitrary exception messages.
+            candidates,evidence=project(staged,registry,directory,now=now,diagnostics=detail)
+            if not staged["records"]:detail["empty_files"]=1
+            if len(candidates)!=len(evidence):raise ValueError("SCOPED_PAIR_MISMATCH")
+            return size,candidates,evidence,detail,None
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,StopIteration,RecursionError) as exc:
             code=str(exc) if isinstance(exc,ValueError) else ""
-            reasons[code if code in {"REGISTRY_EXPIRED","REGISTRY_SOURCE","REGISTRY_TRANSPORT",
+            reason=code if code in {"REGISTRY_EXPIRED","REGISTRY_SOURCE","REGISTRY_TRANSPORT",
                 "SCOPED_FILENAME_MISMATCH","SCOPED_LEDGER_INVALID","SCOPED_PRIVATE_FILE_UNSAFE",
-                "SCOPED_RECORD_INVALID","SCOPED_DUPLICATE_ID","SCOPED_PAIR_MISMATCH"} else "file_invalid"]+=1
-            stats["rejected"] += 1
-            continue
-        for row, proof in zip(candidates, evidence):
-            ident = row["id"]
-            seen = instant(proof["observed_at_utc"])
-            if ident in used:
-                reasons["duplicate"]+=1
-                continue
-            if (ident != proof["preview_id"] or seen is None
-                or row["price_observed_at_utc"] != proof["observed_at_utc"]):
-                reasons["pair_invalid"]+=1
-                continue
-            if not -30 <= (now-seen).total_seconds() <= 870:
-                reasons["publication_reserve"]+=1
-                continue
-            if len(proofs) >= MAX_PUBLIC_RECORDS or len(rows) >= 60_000:
+                "SCOPED_RECORD_INVALID","SCOPED_DUPLICATE_ID","SCOPED_PAIR_MISMATCH"} else "file_invalid"
+            return size,[],[],{},reason
+
+    cursor=0
+    # Bounded parallel local reads and pure projections; merge only on the
+    # caller thread in the original newest-first order. No supplier I/O.
+    with ThreadPoolExecutor(max_workers=MAX_LOCAL_WORKERS) as pool:
+        while cursor<len(ordered) and len(proofs)<MAX_PUBLIC_RECORDS and len(rows)<60_000:
+            if remaining<2:
+                stats["status"]="READ_BUDGET_REACHED"
                 break
-            rows.append(row)
-            proofs.append(proof)
-            used.add(ident)
-            admitted[ident] = (row["origin"], row["country"])
+            count=min(MAX_LOCAL_WORKERS,len(ordered)-cursor,max(1,remaining//MAX_BYTES))
+            limit=min(MAX_BYTES,remaining//count)
+            jobs=[(name,limit) for _,name in ordered[cursor:cursor+count]]
+            cursor+=count
+            for size,candidates,evidence,detail,error in pool.map(read_project,jobs):
+                remaining-=size
+                stats["files"]+=1
+                if error is not None:
+                    reasons[error]+=1
+                    stats["rejected"]+=1
+                    continue
+                reasons.update(detail)
+                for row,proof in zip(candidates,evidence):
+                    ident=row["id"]
+                    seen=instant(proof["observed_at_utc"])
+                    if ident in used:
+                        reasons["duplicate"]+=1
+                        continue
+                    if (ident!=proof["preview_id"] or seen is None
+                        or row["price_observed_at_utc"]!=proof["observed_at_utc"]):
+                        reasons["pair_invalid"]+=1
+                        continue
+                    if not -30<=(now-seen).total_seconds()<=870:
+                        reasons["publication_reserve"]+=1
+                        continue
+                    if len(proofs)>=MAX_PUBLIC_RECORDS or len(rows)>=60_000:
+                        break
+                    rows.append(row)
+                    proofs.append(proof)
+                    used.add(ident)
+                    admitted[ident]=(row["origin"],row["country"])
     stats["reasons"]=dict(sorted(reasons.items()))
     if not admitted:
         return published, visual, {}, stats
