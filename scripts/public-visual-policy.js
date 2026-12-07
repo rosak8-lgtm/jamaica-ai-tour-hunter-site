@@ -49,5 +49,19 @@ async function load(){
   return new Map();
  }
 }
-root.JamaicaPublicVisualPolicy=Object.freeze({eligible,filter,observedPrice,load});
+// Cache only during a single synchronous rendering transaction. A subsequent
+// user interaction, timer or asynchronous fetch always reads fresh evidence.
+// Return a copy so sorting by one widget cannot reorder another widget.
+function createRenderSnapshot(read){
+ let snapshot=null;
+ function rows(){return snapshot===null?read():snapshot.slice();}
+ function run(render){
+  if(snapshot!==null)return render();
+  snapshot=read();
+  try{return render();}
+  finally{snapshot=null;}
+ }
+ return Object.freeze({rows,run});
+}
+root.JamaicaPublicVisualPolicy=Object.freeze({eligible,filter,observedPrice,load,createRenderSnapshot});
 })(typeof window!=="undefined"?window:globalThis);
