@@ -45,7 +45,7 @@ assert.throws(()=>checkPublished({...feed,refreshed_at_utc:null}));
 assert.throws(()=>checkPublished({...feed,previews:[row,row]}));
 checkPublished(JSON.parse(fs.readFileSync("application-reference.json","utf8")));
 const page=fs.readFileSync("index.html","utf8");
-assert.ok(page.includes("...applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x))"));
+assert.ok(page.includes("...applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x,now))"));
 assert.ok(page.includes("application-detail.html?id="));
 assert.ok(page.includes("APPLICATION_PRICE_AND_FILTERS"));
 const detail=fs.readFileSync("application-detail.html","utf8");
