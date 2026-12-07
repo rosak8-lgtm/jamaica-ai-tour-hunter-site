@@ -126,5 +126,50 @@ class Tests(unittest.TestCase):
             pub.validate(feed,directory,allow_browser_prices=True,scoped_ids={feed["previews"][1]["id"]:("Москва","Таиланд")})
         self.assertEqual(pub.validate(feed,directory,allow_browser_prices=True,scoped_ids=ids),2)
 
+    def test_expired_registry_skips_all_staging_reads(self):
+        from unittest.mock import patch
+        from scripts import bg_scoped_publisher_bridge as bridge
+        self.registry["observed_at_utc"]=(self.now-timedelta(hours=25)).isoformat()
+        self.write(self.registry_path,self.registry)
+        with patch.object(bridge,"private_json",wraps=bridge.private_json) as read:
+            result=self.run_bridge()
+        self.assert_legacy(result)
+        self.assertEqual(result[3]["status"],"REGISTRY_HOLD")
+        self.assertEqual(result[3]["reasons"],{"REGISTRY_EXPIRED":1})
+        self.assertEqual(read.call_count,1)
+        self.assertEqual(result[3]["files"],0)
+
+    def test_parallel_reads_and_fault_isolation(self):
+        from threading import Barrier
+        from unittest.mock import patch
+        from scripts import bg_scoped_publisher_bridge as bridge
+        bad=self.staging/"100510397252-100410000051.json"
+        bad.write_text("{broken");bad.chmod(0o600)
+        gate=Barrier(2,timeout=5)
+        original=bridge.private_json
+        def read(path,limit):
+            if path.parent==self.staging:
+                gate.wait()
+            return original(path,limit)
+        with patch.object(bridge,"private_json",side_effect=read):
+            result=self.run_bridge()
+        self.assertEqual(len(result[2]),1)
+        self.assertEqual(result[3]["files"],2)
+        self.assertEqual(result[3]["rejected"],1)
+
+    def test_parallel_read_budget_is_reserved_before_dispatch(self):
+        from unittest.mock import patch
+        from scripts import bg_scoped_publisher_bridge as bridge
+        bad=self.staging/"100510397252-100410000051.json"
+        bad.write_text("{broken");bad.chmod(0o600)
+        # Newest bad file consumes its reserved budget; do not dispatch
+        # another read once the hard budget is exhausted.
+        os.utime(bad,ns=(self.path.stat().st_mtime_ns+1000000000,)*2)
+        with patch.object(bridge,"MAX_READ_BYTES",100):
+            result=self.run_bridge()
+        self.assert_legacy(result)
+        self.assertEqual(result[3]["files"],1)
+        self.assertEqual(result[3]["status"],"READ_BUDGET_REACHED")
+
 if __name__ == "__main__":
     unittest.main()
