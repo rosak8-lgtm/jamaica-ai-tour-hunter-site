@@ -603,8 +603,12 @@ let sourceCoverageFirstExpanded=false;
 let visualProofs=new Map();
 let applicationRows=[];
 const isApplicationReference=x=>/^(?:pg|an)_[a-f0-9]{24}$/.test(x.id||"");
-const verifiedRows=()=>[...window.JamaicaPublicVisualPolicy.filter(previewRecords,visualProofs),
- ...applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x))];
+const renderSnapshot=window.JamaicaPublicVisualPolicy.createRenderSnapshot(()=>{
+ const now=Date.now();
+ return [...window.JamaicaPublicVisualPolicy.filter(previewRecords,visualProofs,now),
+  ...applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x,now))];
+});
+const verifiedRows=()=>renderSnapshot.rows();
 /* Simple local browser saved tours; does not make supplier bookings. */
 const favoriteStoreKey="jamaica.favorite-tour-ids.v1";
 const favoriteIds=new Set();
@@ -1317,6 +1321,9 @@ function renderRouteChoices(first,more,items,limit,makeButton){
  showExtra();
 }
 function renderTourPreviews(reset=true){
+ return renderSnapshot.run(()=>renderTourPreviewsBody(reset));
+}
+function renderTourPreviewsBody(reset){
  const target=$("previewCards"),more=$("previewMore");
  if(reset){target.replaceChildren();previewVisible=0;renderMarketplace();}
  const origin=$("departure").value.trim().toLocaleLowerCase("ru");
