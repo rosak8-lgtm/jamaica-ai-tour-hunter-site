@@ -568,9 +568,13 @@ class Tests(unittest.TestCase):
                  patch.object(publisher.visual,"read_private_receipts",return_value=None), \
                  patch.object(publisher.browser_price,"read_ledger",return_value=None), \
                  patch.object(publisher,"save_recent_source_cache") as save_cache, \
+                 patch.object(publisher,"log") as logged, \
                  patch.object(publisher,"run",side_effect=git_only):
                 publisher.publish({})
                 refresh_dir.assert_not_called();scan.assert_not_called();save_cache.assert_not_called()
+                logged.assert_any_call("JAMAICA_SOURCE_INDICATIVE_RUB_COUNT",0)
+                logged.assert_any_call("JAMAICA_PUBLIC_INDICATIVE_RUB_COUNT",0)
+                logged.assert_any_call("JAMAICA_PUBLIC_UNPRICED_COUNT",0)
             out=json.loads((site/"tour-previews.json").read_text())
             self.assertEqual(out["previews"],[])
             self.assertEqual(out["total_published_previews"],0)
