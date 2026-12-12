@@ -1914,7 +1914,10 @@ async function loadTourPreviews(proofReady=Promise.resolve()){
     }
     const all=await window.JamaicaCatalog.allPreviews(data,(rows,done,total)=>{
       // The first 8,000 rows were already displayed above.
-      if(done>0&&done<total)installShardBatch(rows,done,total,false);
+      // The final settled shard can still add good rows when an earlier
+      // shard failed. Preserve that partial batch before the loader rejects.
+      if(done>0&&(done<total||rows.length!==advertisedTotal))
+        installShardBatch(rows,done,total,false);
     });
     if(serial!==previewLoadSerial)return;
     previewFullLoaded=true;
