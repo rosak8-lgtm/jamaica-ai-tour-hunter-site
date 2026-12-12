@@ -156,11 +156,49 @@ def install(home,bundle,*,control=ctl,gate=gates):
         elif stopped:
             print("S39_TIMER_LEFT_STOPPED_PAIR_REVIEW_REQUIRED")
 
+def preflight(home,bundle,*,control=ctl,gate=gates):
+    """Read-only deployment diagnostics; never authorizes an operation."""
+    root=home/".local/opt/jamaica-website-bg-bot-v1"
+    checks={}
+    safe_codes={"BUNDLE_WORKER_HASH","BUNDLE_PAIR_MISMATCH","LIVE_PAIR_CHANGED",
+                "REGISTRY_NOT_CURRENT","NETWORK_GUARD_NOT_CLEAR",
+                "PUBLISHER_CONTRACT_CHANGED","TIMER_UNIT_MISMATCH",
+                "SERVICE_PATH_MISMATCH","TIMER_NOT_ACTIVE","SERVICE_NOT_IDLE"}
+    def check(name,fn):
+        try:
+            fn()
+            checks[name]="PASS"
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,
+                SyntaxError,RecursionError,OverflowError,subprocess.SubprocessError) as exc:
+            checks[name]=str(exc) if type(exc) is ValueError and str(exc) in safe_codes else "REVIEW_REQUIRED"
+    def require(condition,code):
+        if not condition:raise ValueError(code)
+    check("bundle",lambda:contract(root,bundle))
+    check("local_gates",lambda:gate(home))
+    check("timer_unit",lambda:require(
+        control("show",TIMER,"-p","Unit","--value")==SERVICE,"TIMER_UNIT_MISMATCH"))
+    check("service_path",lambda:require(
+        str(root/"site_bot.py") in control("show",SERVICE,"-p","ExecStart","--value"),
+        "SERVICE_PATH_MISMATCH"))
+    check("timer_active",lambda:require(
+        control("show",TIMER,"-p","ActiveState","--value")=="active","TIMER_NOT_ACTIVE"))
+    check("service_idle",lambda:require(
+        control("show",SERVICE,"-p","ActiveState","--value")=="inactive","SERVICE_NOT_IDLE"))
+    return {"status":"S44_CHECKS_PASS_NOT_AUTHORIZATION" if all(v=="PASS" for v in checks.values())
+            else "S44_HOLD", "classification":"READ_ONLY_NOT_AUTHORIZATION",
+            "checks":checks,"execution_allowed":False,"provider_requests":0,
+            "production_changed":False,"service_control_performed":False}
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--bundle",type=Path,required=True)
-    p.add_argument("--apply-reviewed",action="store_true")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--apply-reviewed",action="store_true")
+    mode.add_argument("--check-only",action="store_true")
     a=p.parse_args()
+    if a.check_only:
+        print(json.dumps(preflight(Path.home(),a.bundle),indent=2))
+        return 0
     if not a.apply_reviewed:
         print("S39_EXPLICIT_DEPLOYMENT_REQUIRED")
         return 2
