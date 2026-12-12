@@ -498,6 +498,52 @@ class GuardedRotationInstallTests(unittest.TestCase):
 
 
 
+    def test_preflight_reports_all_independent_blockers_without_service_mutation(self):
+        from unittest.mock import patch
+        def control(*args):
+            self.assertEqual(args[0],"show")
+            self.commands.append(args)
+            if args[1]==self.i.TIMER:
+                return self.i.SERVICE if "Unit" in args else "inactive"
+            return str(self.root/"site_bot.py") if "ExecStart" in args else "inactive"
+        def gate(home):raise ValueError("REGISTRY_NOT_CURRENT")
+        with patch.object(self.i,"contract",return_value=(self.old,self.new)):
+            result=self.i.preflight(self.home,self.home/"bundle",control=control,gate=gate)
+        self.assertEqual(result["status"],"S44_HOLD")
+        self.assertEqual(result["checks"]["local_gates"],"REGISTRY_NOT_CURRENT")
+        self.assertEqual(result["checks"]["timer_active"],"TIMER_NOT_ACTIVE")
+        self.assertEqual(result["checks"]["bundle"],"PASS")
+        self.assertEqual(len(self.commands),4)
+        self.assertFalse(result["execution_allowed"])
+        self.assertFalse(result["service_control_performed"])
+        self.assertEqual(self.i.pair(self.root),self.old)
+
+    def test_preflight_pass_never_authorizes_execution(self):
+        from unittest.mock import patch
+        def control(*args):
+            self.assertEqual(args[0],"show")
+            if args[1]==self.i.TIMER:
+                return self.i.SERVICE if "Unit" in args else "active"
+            return str(self.root/"site_bot.py") if "ExecStart" in args else "inactive"
+        with patch.object(self.i,"contract",return_value=(self.old,self.new)):
+            result=self.i.preflight(self.home,self.home/"bundle",control=control,gate=lambda _:None)
+        self.assertEqual(result["status"],"S44_CHECKS_PASS_NOT_AUTHORIZATION")
+        self.assertTrue(all(v=="PASS" for v in result["checks"].values()))
+        self.assertFalse(result["execution_allowed"])
+        self.assertFalse(result["production_changed"])
+        self.assertEqual(result["provider_requests"],0)
+
+    def test_preflight_redacts_unexpected_errors(self):
+        from unittest.mock import patch
+        def control(*args):raise OSError("PRIVATE_TOKEN")
+        with patch.object(self.i,"contract",side_effect=ValueError("PRIVATE_PATH")):
+            result=self.i.preflight(self.home,self.home/"bundle",control=control,gate=lambda _:None)
+        self.assertEqual(result["status"],"S44_HOLD")
+        self.assertEqual(result["checks"]["bundle"],"REVIEW_REQUIRED")
+        self.assertNotIn("PRIVATE",str(result))
+        self.assertEqual(result["checks"]["local_gates"],"PASS")
+
+
 class BundleHoldDiagnosticsTests(unittest.TestCase):
     def setUp(self):
         import tempfile
