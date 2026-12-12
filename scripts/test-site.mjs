@@ -620,6 +620,63 @@ assert.ok(v134Loader.indexOf('await proofReady;')>=0&&
  'Do not install a new catalogue before the corresponding evidence request settles');
 assert.ok(page.includes('await Promise.all([retryProofReady,loadTourPreviews(retryProofReady)]);'),
  'Retry the catalogue and evidence together');
+
+// S46: use the actual root loader and shard manifest, no provider or network.
+function s46Deferred(){
+ let resolve,reject;
+ const promise=new Promise((a,b)=>{resolve=a;reject=b;});
+ return {promise,resolve,reject};
+}
+const s46Row={id:'p_'+ 'a'.repeat(24),hotel_id:'1234567',country:'Таиланд',
+ hotel:'Test',room:'Standard',origin:'Иркутск',resort:'Test',
+ depart_date:'2099-01-01',nights:7,bookable:false,quote_verified:false,
+ availability_verified:false,flight_verified:false,status:'REFERENCE_PRICE_LIST_ONLY',
+ price_reference_rub:10000,price_reference_party:'TWO_ADULTS'};
+const s46Feed=rows=>({schema:'jamaica.tour-previews.v1',bookable:false,
+ quote_verified:false,availability_verified:false,previews:rows,
+ shards:[],total_published_previews:rows.length});
+const s46Response=data=>({ok:true,json:async()=>data});
+const s46Calls=[],s46Writes=[],s46Existing=[{id:'previous'}];
+const s46Context={window:{},AbortSignal,previewLoadSerial:0,previewRecords:s46Existing,
+ fetch:()=>{const d=s46Deferred();s46Calls.push(d);return d.promise;},
+ $:id=>({set textContent(value){s46Writes.push([id,value]);}}),
+ sourceFilterOptions:()=>{},renderTourPreviews:()=>{}};
+vm.createContext(s46Context);
+vm.runInContext(fs.readFileSync('scripts/catalog-shards.js','utf8'),s46Context);
+vm.runInContext(v134Loader,s46Context);
+const s46Load=s46Context.loadTourPreviews;
+// Duplicate root must be rejected before success metadata or row writes.
+const s46Duplicate=s46Load();
+s46Calls.shift().resolve(s46Response(s46Feed([s46Row,s46Row])));
+await s46Duplicate;
+assert.equal(s46Context.previewRecords,s46Existing);
+assert.equal(s46Writes.length,1);
+assert.match(s46Writes[0][1],/^Не удалось/);
+// A late successful response, including one waiting on evidence, must
+// not replace a later generation's error notice or previous good rows.
+s46Writes.length=0;
+const s46Proof=s46Deferred();
+const s46Old=s46Load(s46Proof.promise);
+s46Calls.shift().resolve(s46Response(s46Feed([s46Row])));
+const s46New=s46Load();
+s46Calls.shift().reject(new Error('new request failed'));
+await s46New;
+s46Proof.resolve();
+await s46Old;
+assert.equal(s46Writes.length,1);
+assert.equal(s46Context.previewRecords,s46Existing);
+// A late error must also be ignored.
+s46Writes.length=0;
+const s46OldError=s46Load(),s46NewError=s46Load();
+const s46First=s46Calls.shift(),s46Second=s46Calls.shift();
+s46Second.reject(new Error('new error'));
+await s46NewError;
+s46First.reject(new Error('old error'));
+await s46OldError;
+assert.equal(s46Writes.length,1);
+assert.equal(s46Context.previewRecords,s46Existing);
+console.log('JAMAICA_S46_ROOT_GENERATION_INTEGRITY_PASS');
+
 assert.ok(page.includes('5*60*1000'));
 assert.ok(page.includes('price_reference_party'));
 assert.ok(page.includes('previewPriceFresh'));
