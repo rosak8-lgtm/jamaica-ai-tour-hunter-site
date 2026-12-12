@@ -1753,8 +1753,16 @@ function renderTourPreviewsBody(reset){
    contact.style.marginTop="12px";
    contact.append(el("strong","","Не нашли подходящий тур? Менеджер проверит другие варианты."));
    const phone=el("a","btn btnWhite","Позвонить в JAMAICA");phone.href="tel:+79025695094";
-   const mail=el("a","btn btnWhite","Написать менеджеру");mail.href="mailto:jamaica.ta@mail.ru";
-   contact.append(phone,mail,el("p","micro","Это обращение к менеджеру, не бронь. Не отправляйте паспорт или данные карты."));
+   const mail=el("a","btn btnWhite","Подготовить письмо менеджеру");mail.href="mailto:jamaica.ta@mail.ru";
+   const managerAddress=mail.getAttribute("href");
+   mail.addEventListener("click",()=>{
+     const draft=window.JamaicaSearchRecovery.managerDraft(filters(),sidebarResort.value.trim(),{
+       origins:[...$("departure").options].map(o=>o.value),
+       countries:countries.map(c=>c.n),
+       today:new Date().toISOString().slice(0,10),travelers:Travelers});
+     mail.href=managerAddress+(draft||"");
+   });
+   contact.append(phone,mail,el("p","micro","Письмо откроется в вашем почтовом приложении с параметрами поиска, если они корректны. Проверьте текст перед отправкой. Сайт ничего не отправляет автоматически. Это не бронь. Не отправляйте паспорт или данные карты."));
    actions.append(contact);
    $("searchProgress").querySelector("p").after(actions);
    // Keep the exact search count truthful. Separately show real alternatives,
