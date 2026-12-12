@@ -193,4 +193,46 @@ class WorkerCityContractTests(unittest.TestCase):
         self.assertEqual(r["extra_cities_with_recorded_attempt_2h"],0)
         self.assertEqual(r["extra_cities_with_recorded_attempt_24h"],1)
 
+
+class CityRotationCandidateTests(unittest.TestCase):
+    def setUp(self):
+        import hashlib
+        from unittest.mock import patch
+        from scripts import prepare_bg_city_rotation_s35 as p
+        self.p=p
+        self.raw=("def v104_pick(registry,state,moment,validate,*,expansion_phase):\n"
+                  +p.OLD+"\n        return 'productive'\n"
+                  +"    return v97_pick(registry,state,moment,validate,expansion_phase=expansion_phase)\n"
+                  +"def unchanged():\n    return 42\n").encode()
+        self.enterContext(patch.object(p,"REVIEWED_WORKER",hashlib.sha256(self.raw).hexdigest()))
+    def test_candidate_only_changes_target_and_preserves_productive_phase(self):
+        calls=[]
+        def wide(*args):
+            calls.append("wide")
+            return "city"
+        def fallback(*args,**kw):
+            calls.append("fallback")
+            return "existing"
+        ns={"v96_wide_pick":wide,"v97_pick":fallback}
+        # Execute only this synthetic source; never import the installed worker.
+        exec(self.p.prepare(self.raw),ns)
+        choose=ns["v104_pick"]
+        self.assertEqual(choose({}, {},None,None,expansion_phase=0),"productive")
+        self.assertEqual(choose({}, {},None,None,expansion_phase=1),"city")
+        self.assertEqual(choose({}, {},None,None,expansion_phase=2),"existing")
+        self.assertEqual(calls,["wide","fallback"])
+        self.assertEqual(ns["unchanged"](),42)
+        ns["v96_wide_pick"]=lambda *a:None
+        self.assertEqual(choose({}, {},None,None,expansion_phase=1),"existing")
+    def test_unreviewed_worker_rejected(self):
+        with self.assertRaisesRegex(ValueError,"WORKER_REVIEW_REQUIRED"):
+            self.p.prepare(self.raw+b"\n")
+    def test_same_context_outside_target_rejected(self):
+        import hashlib
+        from unittest.mock import patch
+        raw=self.raw.replace(b"def v104_pick(",b"def unrelated(")+b"\ndef v104_pick():\n    pass\n"
+        with patch.object(self.p,"REVIEWED_WORKER",hashlib.sha256(raw).hexdigest()):
+            with self.assertRaisesRegex(ValueError,"PATCH_SCOPE"):
+                self.p.prepare(raw)
+
 if __name__=="__main__":unittest.main()
