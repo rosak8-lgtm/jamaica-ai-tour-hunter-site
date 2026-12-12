@@ -346,6 +346,37 @@ class CandidateRefreshContractTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
 
+    def test_audit_exact_packages_is_read_only(self):
+        self.prepare()
+        before={p:p.read_bytes() for d in (self.source,self.output) for p in d.iterdir()}
+        report=self.s37.audit(self.source,self.output,self.publisher)
+        self.assertEqual(report["status"],"S49_REFRESH_PACKAGE_EQUIVALENCE_PASS")
+        self.assertFalse(report["execution_allowed"])
+        self.assertEqual(report["provider_requests"],0)
+        self.assertEqual(before,{p:p.read_bytes() for d in (self.source,self.output) for p in d.iterdir()})
+
+    def test_audit_rejects_rehashed_support_file(self):
+        self.prepare()
+        p=self.output/"refresh.py"
+        old=self.s27.digest(p.read_bytes())
+        p.write_bytes(b"# altered\n")
+        manifest=self.output/"FILES.sha256"
+        manifest.write_text(manifest.read_text().replace(old,self.s27.digest(p.read_bytes())))
+        with self.assertRaisesRegex(ValueError,"CANDIDATE_FILE_CONTENT"):
+            self.s37.audit(self.source,self.output,self.publisher)
+
+    def test_audit_rejects_unmanifested_entries_and_same_package(self):
+        self.prepare()
+        with self.assertRaisesRegex(ValueError,"PACKAGE_NOT_SEPARATE"):
+            self.s37.audit(self.source,self.source,self.publisher)
+        for directory in (self.source,self.output):
+            p=directory/".unexpected"
+            p.write_bytes(b"extra")
+            with self.assertRaisesRegex(ValueError,"UNMANIFESTED_PACKAGE_ENTRY"):
+                self.s37.audit(self.source,self.output,self.publisher)
+            p.unlink()
+
+
 class WorkerDeploymentBundleTests(unittest.TestCase):
     def setUp(self):
         import tempfile

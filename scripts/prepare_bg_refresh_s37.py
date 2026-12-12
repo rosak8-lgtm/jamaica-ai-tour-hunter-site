@@ -14,7 +14,7 @@ CANDIDATE="39503f51fb9477f028335249c1ca62eb8dfcdaa37319b0459385d4e342767e46"
 WORKER_PATH=".local/opt/jamaica-website-bg-bot-v1/site_bot.py"
 PUBLISHER_PATH=".local/opt/jamaica-oracle-catalog/oracle_site_publisher.py"
 
-def prepare(source,output,publisher):
+def expected_candidate(source,publisher):
     files=s27.read_package(source,publisher)
     shared=files["shared_refresh.py"]
     old=REVIEWED_WORKER.encode()
@@ -36,6 +36,10 @@ def prepare(source,output,publisher):
         raise ValueError("PINS_AST_CONTRACT")
     compile(changed,"<refresh-candidate>","exec")
     files["shared_refresh.py"]=changed
+    return files
+
+def prepare(source,output,publisher):
+    files=expected_candidate(source,publisher)
     s27.write_package(output,files)
     return {"status":"S37_OFFLINE_PACKAGE_READY",
         "classification":"CANDIDATE_ONLY_NOT_AUTHORIZATION",
@@ -44,12 +48,35 @@ def prepare(source,output,publisher):
         "provider_requests":0,"production_changed":False,
         "execution_allowed":False}
 
+def audit(source,output,publisher):
+    """Read-only comparison against the reviewed source transformation.
+    This proves package equivalence, not authorization or provenance of
+    every unchanged support file in the original source package.
+    """
+    if source.resolve()==output.resolve():raise ValueError("PACKAGE_NOT_SEPARATE")
+    expected=expected_candidate(source,publisher)
+    actual=s27.read_package(output,publisher)
+    if expected.keys()!=actual.keys():raise ValueError("CANDIDATE_FILE_SET")
+    if any(actual[name]!=raw for name,raw in expected.items()):
+        raise ValueError("CANDIDATE_FILE_CONTENT")
+    # Reject files outside the manifest, including hidden files and symlinks.
+    for directory,files in ((source,expected),(output,actual)):
+        if {p.name for p in directory.iterdir()}!=set(files)|{"FILES.sha256"}:
+            raise ValueError("UNMANIFESTED_PACKAGE_ENTRY")
+    return {"status":"S49_REFRESH_PACKAGE_EQUIVALENCE_PASS",
+        "classification":"OFFLINE_COMPARISON_NOT_AUTHORIZATION",
+        "files_verified":len(actual),"changed_source_files":["shared_refresh.py"],
+        "worker_sha256":CANDIDATE,"publisher_sha256":s27.REVIEWED_PUBLISHER,
+        "provider_requests":0,"production_changed":False,"execution_allowed":False}
+
 def main():
     p=argparse.ArgumentParser()
     for name in ("source","output","publisher"):
         p.add_argument("--"+name,type=Path,required=True)
+    p.add_argument("--audit-only",action="store_true")
     a=p.parse_args()
-    try:print(json.dumps(prepare(a.source,a.output,a.publisher),indent=2))
+    action=audit if a.audit_only else prepare
+    try:print(json.dumps(action(a.source,a.output,a.publisher),indent=2))
     except (OSError,ValueError,TypeError,SyntaxError,UnicodeError):
         print("S37_HOLD_PACKAGE_OR_PIN_INVALID")
         return 2
