@@ -1825,6 +1825,11 @@ async function loadTourPreviews(proofReady=Promise.resolve()){
      !Array.isArray(data.previews)||data.previews.length>8000)throw Error("PREVIEW_FEED_INVALID");
   // Download root and proofs in parallel, but do not install new rows before proofs settle.
   await proofReady;
+  if(serial!==previewLoadSerial)return;
+  // Validate the root and complete shard manifest before publishing any rows.
+  window.JamaicaCatalog.manifest(data);
+  if(new Set(data.previews.map(x=>x.id)).size!==data.previews.length)
+    throw Error("DUPLICATE_PREVIEW_ROOT");
   const refreshed=Date.parse(data.refreshed_at_utc||"");
   const age=Date.now()-refreshed;
   previewPriceFresh=Number.isFinite(refreshed)&&age>=-60000&&age<=30*60*1000;
@@ -1934,7 +1939,9 @@ async function loadTourPreviews(proofReady=Promise.resolve()){
    }
   }
  }catch(e){
+  if(serial!==previewLoadSerial)return;
   await proofReady;
+  if(serial!==previewLoadSerial)return;
   $("previewUpdatedAt").textContent="Не удалось проверить обновление каталога. Последняя загруженная копия может быть устаревшей.";
   sourceFilterOptions();renderTourPreviews(true);
  }
