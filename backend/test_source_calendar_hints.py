@@ -97,3 +97,30 @@ class Tests(unittest.TestCase):
         self.assertEqual([r["country"] for r in result["countries"]],["Египет","Индия"])
         self.assertEqual(reasons["Индия"],"FRESH")
         self.assertEqual(reasons["Египет"],"FRESH")
+
+    def test_provably_expired_attempt_skips_large_calendar_read(self):
+        state={"schema":"jamaica.site-bot.v1","v140_calendar_attempts":{
+            self.cid:{"at":(self.now-timedelta(minutes=130,seconds=1)).isoformat(),"ok":True}}}
+        path=Path("/private/state.json")
+        reads=[]
+        def read(p,limit):
+            reads.append(p)
+            if p==path:return state
+            raise AssertionError("expired calendar must not be read")
+        reasons={}
+        result=collect(path,{"countries":[{"name":"Индия"}]},read,self.now,diagnostics=reasons)
+        self.assertEqual(result["countries"],[])
+        self.assertEqual(reasons["Индия"],"STALE_OR_UNLINKED")
+        self.assertEqual(reads,[path,path])
+
+    def test_calendar_at_exact_expiry_boundary_is_still_read(self):
+        state={"schema":"jamaica.site-bot.v1","v140_calendar_attempts":{
+            self.cid:{"at":(self.now-timedelta(minutes=130)).isoformat(),"ok":True}}}
+        path=Path("/private/state.json")
+        def read(p,limit):
+            if p==path:return state
+            return {**self.x,"observed_at_utc":(self.now-timedelta(hours=2)).isoformat()}
+        reasons={}
+        result=collect(path,{"countries":[{"name":"Индия"}]},read,self.now,diagnostics=reasons)
+        self.assertEqual(len(result["countries"]),1)
+        self.assertEqual(reasons["Индия"],"FRESH")
