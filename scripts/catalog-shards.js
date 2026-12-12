@@ -68,26 +68,30 @@ async function fetchShardRetry(part,refreshed){
 async function allPreviews(feed,onBatch){
  const parts=manifest(feed),rows=[...feed.previews],seen=new Set(rows.map(x=>x.id));
  if(seen.size!==rows.length)throw Error("DUPLICATE_PREVIEW_ROOT");
- if(onBatch)onBatch(rows,0,parts.length);
- let failures=0;
+ if(onBatch)onBatch(rows.slice(),0,parts.length);
+ let failures=0,duplicates=0,done=0;
  for(let pos=0;pos<parts.length;pos+=SHARD_WINDOW){
   const wave=parts.slice(pos,pos+SHARD_WINDOW);
-  const fetched=await Promise.allSettled(wave.map(
-    part=>fetchShardRetry(part,feed.refreshed_at_utc)));
-  for(const result of fetched){
-   if(result.status!=="fulfilled"){
-    // Reject the failed shard's rows, but keep safely validated rows from
-    // the other shards instead of dropping entire waves of real countries.
-    failures++;
-    continue;
+  // Admit each completed shard immediately, not at the speed of the slowest
+  // fetch in its wave. Admission is synchronous and atomic per shard.
+  await Promise.all(wave.map(async part=>{
+   let batch;
+   try{batch=await fetchShardRetry(part,feed.refreshed_at_utc);}
+   catch(error){failures++;}
+   if(batch){
+    const ids=new Set(batch.map(x=>x.id));
+    if(ids.size!==batch.length||batch.some(x=>seen.has(x.id))){
+     // Never admit a prefix of a duplicate-containing shard.
+     duplicates++;
+    }else{
+     for(const x of batch){seen.add(x.id);rows.push(x);}
+    }
    }
-   for(const x of result.value){
-    if(seen.has(x.id))throw Error("DUPLICATE_SHARDED_PREVIEW");
-    seen.add(x.id);rows.push(x);
-   }
-  }
-  if(onBatch)onBatch(rows,Math.min(pos+SHARD_WINDOW,parts.length),parts.length);
+   done++;
+   if(onBatch)onBatch(rows.slice(),done,parts.length);
+  }));
  }
+ if(duplicates)throw Error("DUPLICATE_SHARDED_PREVIEW");
  if(failures||(parts.length&&rows.length!==feed.total_published_previews))
   throw Error("INCOMPLETE_SHARDED_CATALOG");
  return rows;
