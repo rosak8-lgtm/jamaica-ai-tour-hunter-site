@@ -66,7 +66,7 @@ def hold_report(exc):
             report["manifest_entry"]=exc.entry
     return report
 
-def inspect_manifest(raw,root):
+def inspect_manifest(raw,root,*,worker_pin=None):
     """Strict validation, with one exact historical archive migration."""
     legacy=legacy_manifest(raw)
     entries={}
@@ -97,7 +97,7 @@ def inspect_manifest(raw,root):
             raise BundleHold("CAPTURE_REVIEW_REQUIRED" if legacy and name=="capture_bg_v148.js" else "MANIFEST_HASH",line=number,entry=name)
         entries[name]=expected
     if legacy and seen!=LEGACY_FILES:raise ValueError("LEGACY_MANIFEST_LAYOUT")
-    if entries.get("site_bot.py")!=REVIEWED_WORKER:
+    if entries.get("site_bot.py")!=(REVIEWED_WORKER if worker_pin is None else worker_pin):
         raise ValueError("WORKER_MANIFEST_PIN")
     return entries
 
