@@ -57,4 +57,58 @@ class Tests(unittest.TestCase):
         self.state={}
         self.assertEqual(self.run_report()["next_step"],"HOLD_OR_REVIEW_GUARDS")
 
+
+class RefreshCompatibilityTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from scripts import prepare_bg_refresh_s27 as prep
+        self.prep=prep
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.source=self.root/"original";self.source.mkdir()
+        self.output=self.root/"staged"
+        self.publisher=self.root/"publisher.py";self.publisher.write_bytes(b"reviewed publisher")
+        self.shared=b"PIN='"+prep.OLD_PUBLISHER.encode()+b"'\n"
+        self.files={"shared_refresh.py":self.shared,"refresh.py":b"# refresh\n",
+                    "coverage_audit.py":b"# audit\n","run_from_lenovo.sh":b"# wrapper\n",
+                    "test_shared_refresh.py":b"# tests\n"}
+        for name,raw in self.files.items():(self.source/name).write_bytes(raw)
+        self.manifest()
+        self.enterContext(patch.object(prep,"REVIEWED_SHARED",{prep.digest(self.shared)}))
+        self.enterContext(patch.object(prep,"REVIEWED_PUBLISHER",prep.digest(self.publisher.read_bytes())))
+    def manifest(self):
+        (self.source/"FILES.sha256").write_text("".join(self.prep.digest(raw)+"  "+name+"\n" for name,raw in self.files.items()))
+    def run_prepare(self):
+        return self.prep.prepare(self.source,self.output,self.publisher)
+    def test_stage_exact_single_pin_and_preserve_original(self):
+        r=self.run_prepare()
+        self.assertFalse(r["execution_allowed"])
+        self.assertEqual(r["provider_requests"],0)
+        self.assertEqual((self.source/"shared_refresh.py").read_bytes(),self.shared)
+        self.assertEqual((self.output/"shared_refresh.py").read_bytes(),
+                         self.shared.replace(self.prep.OLD_PUBLISHER.encode(),self.prep.REVIEWED_PUBLISHER.encode()))
+        for name,raw in self.files.items():
+            if name!="shared_refresh.py":self.assertEqual((self.output/name).read_bytes(),raw)
+        with self.assertRaises(FileExistsError):self.run_prepare()
+    def test_unreviewed_publisher_rejected(self):
+        self.publisher.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError,"PUBLISHER_REVIEW_REQUIRED"):self.run_prepare()
+        self.assertFalse(self.output.exists())
+    def test_manifest_tampering_rejected(self):
+        (self.source/"refresh.py").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError,"MANIFEST_HASH"):self.run_prepare()
+        self.assertFalse(self.output.exists())
+    def test_rehashed_but_unreviewed_refresh_rejected(self):
+        self.files["shared_refresh.py"]+=b"# unexpected change\n"
+        (self.source/"shared_refresh.py").write_bytes(self.files["shared_refresh.py"])
+        self.manifest()
+        with self.assertRaisesRegex(ValueError,"SHARED_REFRESH_REVIEW_REQUIRED"):self.run_prepare()
+    def test_symlink_and_path_escape_rejected(self):
+        p=self.source/"refresh.py";p.unlink();p.symlink_to(self.publisher)
+        with self.assertRaisesRegex(ValueError,"UNSAFE_PACKAGE_FILE"):self.run_prepare()
+        p.unlink();p.write_bytes(self.files["refresh.py"])
+        with (self.source/"FILES.sha256").open("a") as f:f.write("a"*64+"  ../other\n")
+        with self.assertRaisesRegex(ValueError,"MANIFEST_NAME"):self.run_prepare()
+
 if __name__=="__main__":unittest.main()
