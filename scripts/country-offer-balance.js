@@ -29,18 +29,18 @@ function interleaveCountries(rows){
   groups.get(item.country).push(item);
  }
  const keys=[...groups.keys()].sort(compareCountries);
- const output=[],positions=new Map(keys.map(k=>[k,0]));
- let added=true;
- while(added){
-  added=false;
-  for(const key of keys){
-   const pos=positions.get(key),group=groups.get(key);
-   if(pos<group.length){
-    output.push(group[pos]);
-    positions.set(key,pos+1);
-    added=true;
-   }
+ // A group is visited only while it still has rows. Preserve country
+ // priority and the original order within each country, without rescanning
+ // exhausted groups in a skewed catalog.
+ const output=[];
+ let active=keys.map(key=>({rows:groups.get(key),pos:0}));
+ while(active.length){
+  const next=[];
+  for(const group of active){
+   output.push(group.rows[group.pos++]);
+   if(group.pos<group.rows.length)next.push(group);
   }
+  active=next;
  }
  return output;
 }

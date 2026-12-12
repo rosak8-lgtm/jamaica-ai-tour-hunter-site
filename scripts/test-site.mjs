@@ -101,6 +101,38 @@ assert.equal(otherCities(cityRows,'Иркутск',new Set(['Иркутск'])).
 assert.ok(page.includes('otherOriginCountryOptions(verifiedRows(),$("departure").value,permittedCities)')&&
  page.includes('resetCatalogRestrictions(scope.country)')&&page.includes('$("departure").value=scope.origin'));
 console.log('JAMAICA_V98_COUNTRY_DISCOVERY_PASS');
+// S45: preserve stable country priority, row identity and membership at scale.
+const balance=countryUI.window.JamaicaCountryOffers;
+function referenceBalance(rows){
+ const groups=new Map();
+ for(const row of rows){
+  if(!row||typeof row.country!=='string'||!row.country)continue;
+  if(!groups.has(row.country))groups.set(row.country,[]);
+  groups.get(row.country).push(row);
+ }
+ const keys=[...groups.keys()].sort(balance.compareCountries);
+ const out=[];
+ const longest=Math.max(0,...[...groups.values()].map(x=>x.length));
+ for(let i=0;i<longest;i++)for(const k of keys){
+  const group=groups.get(k);if(i<group.length)out.push(group[i]);
+ }
+ return out;
+}
+const skewed=Array.from({length:60000},(_,i)=>({
+ id:i,country:i<59900?'Таиланд':i<59950?'Китай':i<59998?'Вьетнам':'Турция'
+}));
+const mixed=[null,{country:''},{country:17},...skewed];
+const before=skewed.slice();
+const actual=balance.interleaveCountries(mixed);
+const expected=referenceBalance(mixed);
+assert.equal(actual.length,60000);
+assert.equal(new Set(actual).size,60000);
+for(let i=0;i<expected.length;i++)assert.equal(actual[i],expected[i]);
+assert.ok(skewed.every((x,i)=>x===before[i]));
+assert.equal(balance.interleaveCountries([]).length,0);
+assert.equal(balance.interleaveCountries(null).length,0);
+console.log('JAMAICA_S45_STABLE_COUNTRY_BALANCE_PASS');
+
 const mascotAsset=fs.readFileSync('assets/jamaica-parrot-mascot.svg','utf8');
 const mascotMark=fs.readFileSync('assets/jamaica-parrot-mark.svg','utf8');
 for(const a of [mascotAsset,mascotMark]){
