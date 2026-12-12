@@ -395,4 +395,74 @@ class WorkerDeploymentBundleTests(unittest.TestCase):
             self.b.stage(self.worker,self.candidate,self.install/"bundle")
         self.assertFalse(self.output.exists())
 
+
+class GuardedRotationInstallTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from scripts import install_bg_rotation_s39 as i
+        self.i=i
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root=self.home/".local/opt/jamaica-website-bg-bot-v1"
+        self.root.mkdir(parents=True)
+        self.old=(b"# old\n",b"old manifest\n")
+        self.new=(b"# new\n",b"new manifest\n")
+        for name,data in zip(("site_bot.py","FILES.sha256"),self.old):
+            (self.root/name).write_bytes(data)
+            (self.root/name).chmod(0o600)
+        self.lock=self.home/".local/state/jamaica-site-bg-bot/lock"
+        self.lock.parent.mkdir(parents=True)
+        self.lock.touch(mode=0o600)
+        self.commands=[]
+    def control(self,*args):
+        self.commands.append(args)
+        if args[:2]==("show",self.i.TIMER):return self.i.SERVICE
+        if args[:2]==("show",self.i.SERVICE):
+            return str(self.root/"site_bot.py") if "ExecStart" in args else "inactive"
+        if args[0]=="is-active":return "active"
+        return ""
+    def test_pair_replacement_preserves_mode(self):
+        self.i.replace_pair(self.root,self.old,self.new)
+        self.assertEqual(self.i.pair(self.root),self.new)
+        self.assertEqual((self.root/"site_bot.py").stat().st_mode&0o777,0o600)
+    def test_second_write_failure_restores_exact_original(self):
+        calls=[]
+        def write(path,data):
+            calls.append(path.name)
+            if len(calls)==2:raise OSError("synthetic fault")
+            self.i.atomic_write(path,data)
+        with self.assertRaises(OSError):
+            self.i.replace_pair(self.root,self.old,self.new,write=write)
+        self.assertEqual(self.i.pair(self.root),self.old)
+    def test_guard_prevents_service_control(self):
+        from unittest.mock import patch
+        def blocked(home):raise ValueError("REGISTRY_NOT_CURRENT")
+        with patch.object(self.i,"contract",return_value=(self.old,self.new)):
+            with self.assertRaisesRegex(ValueError,"REGISTRY_NOT_CURRENT"):
+                self.i.install(self.home,self.home/"bundle",control=self.control,gate=blocked)
+        self.assertEqual(self.commands,[])
+        self.assertEqual(self.i.pair(self.root),self.old)
+    def test_guard_rechecked_under_lock_and_timer_restored(self):
+        from unittest.mock import patch
+        checks=[]
+        def gate(home):
+            checks.append(home)
+            if len(checks)==2:raise ValueError("NETWORK_GUARD_NOT_CLEAR")
+        with patch.object(self.i,"contract",return_value=(self.old,self.new)):
+            with self.assertRaisesRegex(ValueError,"NETWORK_GUARD_NOT_CLEAR"):
+                self.i.install(self.home,self.home/"bundle",control=self.control,gate=gate)
+        self.assertIn(("stop",self.i.TIMER),self.commands)
+        self.assertIn(("start",self.i.TIMER),self.commands)
+        self.assertNotIn(("start",self.i.SERVICE),self.commands)
+        self.assertEqual(self.i.pair(self.root),self.old)
+    def test_success_only_resumes_existing_timer(self):
+        from unittest.mock import patch
+        with patch.object(self.i,"contract",return_value=(self.old,self.new)):
+            result=self.i.install(self.home,self.home/"bundle",control=self.control,gate=lambda _:None)
+        self.assertEqual(self.i.pair(self.root),self.new)
+        self.assertTrue(result["production_code_changed"])
+        self.assertFalse(result["live_search_verified"])
+        self.assertNotIn(("start",self.i.SERVICE),self.commands)
+        self.assertIn(("start",self.i.TIMER),self.commands)
+
 if __name__=="__main__":unittest.main()
