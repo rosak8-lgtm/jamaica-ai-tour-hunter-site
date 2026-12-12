@@ -132,7 +132,9 @@ assert.ok(!page.includes('онлайн-бронирование туров</titl
 
 assert.ok(page.includes('const card=el("article","offerCard tourResultCard")'));
 assert.ok(page.includes('favoriteIds.has(x.id)')&&page.includes('localStorage.setItem('));
-assert.ok(page.includes('✓ Проверено JAMAICA')&&page.includes('window.JamaicaPublicVisualPolicy.filter(previewRecords,visualProofs)')&&
+assert.ok(page.includes('✓ Проверено JAMAICA')&&page.includes('window.JamaicaPublicVisualPolicy.filter(previewRecords,visualProofs,now)')&&
+  page.includes('const verifiedRows=()=>renderSnapshot.rows()')&&
+  page.includes('renderSnapshot.run(()=>renderTourPreviewsBody(reset))')&&
   page.includes('checked disabled aria-label="Обязательное условие')&&
   page.includes('let list=verifiedRows().filter(x=>')&&
   page.includes('const calendarScope=favoriteOnly?list.filter(x=>favoriteIds.has(x.id)):list;')&&

@@ -80,3 +80,28 @@ assert.equal(parse(mixed,clock)[0].calendar_dates.length,1);
 assert.equal(parse(mixed,clock+7200001)[0].calendar_dates,undefined);
 assert.ok(index.includes("let changed=refreshSourceCoverage(now)")&&index.includes("item.calendar_dates?.length?"),"Open tabs expire calendars and distinguish calendar-only metadata from current offers");
 console.log("JAMAICA_S21_BG_CALENDAR_FRESHNESS_PASS");
+
+vm.runInContext(fs.readFileSync("scripts/public-visual-policy.js","utf8"),ctx);
+const policy=ctx.JamaicaPublicVisualPolicy;
+const id="p_"+"a".repeat(24),time=Date.parse("2026-12-07T18:00:00Z");
+let testClock=time,reads=0;
+const row={id,status:"REFERENCE_PRICE_LIST_ONLY",bookable:false,quote_verified:false,
+ availability_verified:false,flight_verified:false,depart_date:"2027-01-04"};
+const proofs=new Map([[id,{preview_id:id,route_best_price_seen:true,both_green_planes_seen:true,
+ bookable:false,quote_verified:false,observed_at_utc:new Date(time).toISOString()}]]);
+const scoped=policy.createRenderSnapshot(()=>{reads++;return policy.filter([row],proofs,testClock);});
+scoped.run(()=>{
+ for(let i=0;i<20;i++)assert.equal(scoped.rows().length,1);
+ scoped.rows().pop();assert.equal(scoped.rows().length,1);
+ scoped.run(()=>assert.equal(scoped.rows().length,1));
+});
+assert.equal(reads,1);
+testClock=time+900001;
+assert.equal(scoped.rows().length,0);
+assert.equal(reads,2);
+assert.throws(()=>scoped.run(()=>{throw Error("render failed");}),/render failed/);
+testClock=time;proofs.clear();
+assert.equal(scoped.rows().length,0);
+assert.equal(reads,4);
+assert.ok(index.includes("renderSnapshot.run(()=>renderTourPreviewsBody(reset))"));
+console.log("JAMAICA_S23_RENDER_SNAPSHOT_PASS");
