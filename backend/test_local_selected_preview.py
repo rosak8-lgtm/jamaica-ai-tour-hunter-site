@@ -2,7 +2,7 @@
 import hashlib
 import json
 import os
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 import subprocess
 import sys
@@ -132,8 +132,12 @@ class Tests(unittest.TestCase):
             selector.selected(full,today=TODAY)
 
     def test_cli_prints_only_public_id_and_creates_owner_only_feed(self):
-        full=write_catalog(self.folder,[row(1,"Индонезия")],
-            [[row(2,"Китай")]])
+        # The CLI deliberately uses the real clock. Keep its synthetic
+        # departure in the future on every CI date without weakening the
+        # fixed-date expiry tests or changing production selection policy.
+        departure=(date.today()+timedelta(days=7)).isoformat()
+        full=write_catalog(self.folder,[row(1,"Индонезия",departure=departure)],
+            [[row(2,"Китай",departure=departure)]])
         output=self.folder/"selected.json"
         tool=Path(__file__).resolve().parent.parent/"scripts/local_selected_preview.py"
         result=subprocess.run([sys.executable,"-B",str(tool),
