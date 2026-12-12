@@ -164,4 +164,33 @@ class MulticityHealthTests(unittest.TestCase):
         self.assertEqual(r["cities"]["Красноярск"]["status"],"AUDIT_INCOMPLETE")
         self.root.chmod(0o700)
 
+
+class WorkerCityContractTests(unittest.TestCase):
+    def test_ast_does_not_execute_worker_or_expose_literals(self):
+        from scripts.bg_worker_city_contract import inspect_source
+        raw=b"raise RuntimeError('PRIVATE_TEST_SECRET')\ndef v96_wide_pick():\n    return None\ndef main():\n    v96_wide_pick()\n"
+        report=inspect_source(raw)
+        self.assertEqual(report["known_definitions"],["v96_wide_pick"])
+        self.assertEqual(report["static_callers"],{"v96_wide_pick":["main"]})
+        self.assertFalse(report["reviewed_hash_matches"])
+        self.assertNotIn("PRIVATE_TEST_SECRET",str(report))
+    def test_attempts_are_city_scoped_not_offers(self):
+        from scripts.bg_worker_city_contract import attempt_coverage
+        f=MulticityHealthTests()
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        state={"schema":"jamaica.site-bot.v1","v84_city_attempts":{
+            "100510397252|100410000047":(f.now-timedelta(hours=1)).isoformat(),
+            "100510397223|100410000047":(f.now+timedelta(seconds=1)).isoformat(),
+            "unknown":"bad"}}
+        r=attempt_coverage(f.reg,state,f.now)
+        self.assertEqual(r["extra_cities_with_recorded_attempt_2h"],1)
+        self.assertEqual(r["invalid_history_entries"],1)
+        self.assertEqual(r["unknown_scope_entries"],1)
+        self.assertEqual(r["classification"],"RETAINED_ATTEMPT_HISTORY_NOT_SUCCESS_OR_INVENTORY")
+        state["v84_city_attempts"]["100510397252|100410000047"]=(f.now-timedelta(hours=3)).isoformat()
+        r=attempt_coverage(f.reg,state,f.now)
+        self.assertEqual(r["extra_cities_with_recorded_attempt_2h"],0)
+        self.assertEqual(r["extra_cities_with_recorded_attempt_24h"],1)
+
 if __name__=="__main__":unittest.main()
