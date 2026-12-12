@@ -34,8 +34,8 @@ def read_regular(path):
     if len(data)!=info.st_size:raise ValueError("PACKAGE_CHANGED")
     return data
 
-def prepare(source,output,publisher):
-    source=Path(source);output=Path(output);publisher=Path(publisher)
+def read_package(source,publisher):
+    source=Path(source);publisher=Path(publisher)
     if not source.is_dir() or source.is_symlink():raise ValueError("SOURCE_DIRECTORY")
     if digest(read_regular(publisher))!=REVIEWED_PUBLISHER:
         raise ValueError("PUBLISHER_REVIEW_REQUIRED")
@@ -54,14 +54,10 @@ def prepare(source,output,publisher):
         files[name]=raw
     required={"shared_refresh.py","refresh.py","coverage_audit.py","run_from_lenovo.sh","test_shared_refresh.py"}
     if not required<=files.keys():raise ValueError("PACKAGE_INCOMPLETE")
-    shared=files["shared_refresh.py"]
-    if digest(shared) not in REVIEWED_SHARED:raise ValueError("SHARED_REFRESH_REVIEW_REQUIRED")
-    if shared.count(OLD_PUBLISHER.encode())!=1:raise ValueError("OLD_PIN")
-    replacement=shared.replace(OLD_PUBLISHER.encode(),REVIEWED_PUBLISHER.encode())
-    # Prove that the exact old source is recoverable by undoing the single pin.
-    if replacement.replace(REVIEWED_PUBLISHER.encode(),OLD_PUBLISHER.encode())!=shared:
-        raise ValueError("PIN_DIFF")
-    files["shared_refresh.py"]=replacement
+    return files
+
+def write_package(output,files):
+    output=Path(output)
     # Never overwrite an existing directory or touch the live server.
     output.mkdir(mode=0o700,exist_ok=False)
     try:
@@ -74,6 +70,18 @@ def prepare(source,output,publisher):
     except Exception:
         shutil.rmtree(output)
         raise
+
+def prepare(source,output,publisher):
+    files=read_package(source,publisher)
+    shared=files["shared_refresh.py"]
+    if digest(shared) not in REVIEWED_SHARED:raise ValueError("SHARED_REFRESH_REVIEW_REQUIRED")
+    if shared.count(OLD_PUBLISHER.encode())!=1:raise ValueError("OLD_PIN")
+    replacement=shared.replace(OLD_PUBLISHER.encode(),REVIEWED_PUBLISHER.encode())
+    # Prove that the exact old source is recoverable by undoing the single pin.
+    if replacement.replace(REVIEWED_PUBLISHER.encode(),OLD_PUBLISHER.encode())!=shared:
+        raise ValueError("PIN_DIFF")
+    files["shared_refresh.py"]=replacement
+    write_package(output,files)
     return {"status":"S27_LOCAL_PACKAGE_PREPARED","files":len(files),
             "changed_source_files":["shared_refresh.py"],"publisher_sha256":REVIEWED_PUBLISHER,
             "provider_requests":0,"production_changed":False,"execution_allowed":False}
