@@ -46,6 +46,25 @@ function manifest(feed){
     feed.total_published_previews!==total)throw Error("UNSAFE_PUBLISHED_COUNT");
  return items;
 }
+// Publisher hashes the rows alone using Python json.dumps with sorted keys,
+// compact separators and UTF-8. Public rows use flat strings, integers,
+// booleans and null; reject other types rather than guessing a serialization.
+function canonicalRows(rows){
+ return "["+rows.map(row=>"{"+Object.keys(row).sort().map(key=>{
+  const value=row[key];
+  if(value!==null&&typeof value!=="string"&&typeof value!=="boolean"&&
+     !Number.isSafeInteger(value))throw Error("UNSAFE_SHARD_HASH_VALUE");
+  return JSON.stringify(key)+":"+JSON.stringify(value);
+ }).join(",")+"}").join(",")+"]";
+}
+async function verifyDigest(rows,expected){
+ if(!globalThis.crypto?.subtle||typeof TextEncoder!=="function")
+  throw Error("CATALOG_HASH_UNAVAILABLE");
+ const bytes=new TextEncoder().encode(canonicalRows(rows));
+ const digest=await globalThis.crypto.subtle.digest("SHA-256",bytes);
+ const actual=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+ if(actual!==expected)throw Error("CATALOG_SHARD_HASH_MISMATCH");
+}
 async function fetchShard(part,refreshed){
  const r=await fetch("./"+part.path,{cache:"no-store",signal:AbortSignal.timeout(12000)});
  if(!r.ok)throw Error("CATALOG_SHARD_UNAVAILABLE");
@@ -56,6 +75,7 @@ async function fetchShard(part,refreshed){
     payload.availability_verified!==false||
     !Array.isArray(payload.previews)||payload.previews.length!==part.count||
     !payload.previews.every(validRow))throw Error("CATALOG_SHARD_MISMATCH");
+ await verifyDigest(payload.previews,part.sha256);
  return payload.previews;
 }
 async function fetchShardRetry(part,refreshed){
