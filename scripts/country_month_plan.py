@@ -5,8 +5,10 @@ from datetime import datetime, timezone
 import json
 import re
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 PRIMARY=("Таиланд","Китай","Вьетнам")
+IRKUTSK=ZoneInfo("Asia/Irkutsk")
 MONTH=re.compile(r"20\d\d-(0[1-9]|1[0-2])\Z")
 def valid_name(s):
     return isinstance(s,str) and 2<=len(s)<=80 and all(c.isalpha() or c in " -()" for c in s)
@@ -28,7 +30,7 @@ def plan(feed, *, now):
         country=row.get("country");day=row.get("depart_date")
         if valid_name(country) and isinstance(day,str) and len(day)==10 and MONTH.fullmatch(day[:7]):
             counts[country,day[:7]]+=1
-    month=now.astimezone(timezone.utc).strftime("%Y-%m")
+    month=now.astimezone(IRKUTSK).strftime("%Y-%m")
     incomplete=bool(feed.get("shards")) or feed.get("total_published_previews",len(rows))!=len(rows)
     published={}
     for s in feed.get("countries_status",[]):
@@ -77,6 +79,7 @@ def expiry_plan(feed,visual,*,now):
             raise ValueError("VISUAL_ID")
         proofs[p["preview_id"]]=p
     fresh=Counter(); expiring=Counter(); scopes=Counter(); expiring_scopes=Counter(); ids=set()
+    date_nights=set(); fresh_dates=set()
     for row in feed["previews"]:
         if not isinstance(row,dict) or row.get("origin")!="Иркутск":continue
         pid=row.get("id")
@@ -91,21 +94,24 @@ def expiry_plan(feed,visual,*,now):
         try:
             t=datetime.fromisoformat(stamp.replace("Z","+00:00"))
             d=datetime.strptime(row["depart_date"],"%Y-%m-%d").date()
-            if t.tzinfo is None or d<=now.astimezone(timezone.utc).date():continue
+            if t.tzinfo is None or d<=now.astimezone(IRKUTSK).date():continue
             age=(now-t).total_seconds()
         except (ValueError,TypeError,KeyError):continue
         if not -30<=age<=900:continue
         c=row.get("country")
         if not valid_name(c):continue
         fresh[c]+=1
+        fresh_dates.add((c,d.isoformat()))
+        if type(row.get("nights")) is int and 3<=row["nights"]<=180:
+            date_nights.add((c,d.isoformat(),row["nights"]))
         scopes[c,row["depart_date"][:7]]+=1
         if age>=600:
             expiring[c]+=1
             expiring_scopes[c,row["depart_date"][:7]]+=1
     countries={x["country"]:x for x in base["countries"]}
     # A published month with expired proofs is missing for current search.
-    month_now=now.astimezone(timezone.utc).strftime("%Y-%m")
-    fresh_missing={e["country"]:sorted({m for m in e["sampled_departure_months"]
+    month_now=now.astimezone(IRKUTSK).strftime("%Y-%m")
+    fresh_missing={e["country"]:sorted({m for m in e.get("sampled_departure_months",[])
         if m>=month_now and not scopes[e["country"],m]})
         for e in feed["search_coverage"]["countries"]}
     slots=[]
@@ -129,7 +135,12 @@ def expiry_plan(feed,visual,*,now):
     extras=sorted((c for c in countries if c not in PRIMARY),
         key=lambda c:(fresh[c]>0,PREFERRED_EXPANSION.index(c) if c in PREFERRED_EXPANSION else len(PREFERRED_EXPANSION),c))
     def append_missing(options,reason):
-        for c in options:
+        # Prefer distinct countries before a second month of any country.
+        # Historical source volume is not availability and does not grant
+        # execution. This order is advisory for the current snapshot only.
+        assigned=Counter(s["country"] for s in slots if s["reason"]==reason)
+        ordered=sorted(options,key=lambda c:assigned[c])
+        for c in ordered:
             for m in fresh_missing[c]:
                 if (c,m) not in used:
                     slots.append({"country":c,"month":m,"reason":reason,
@@ -144,6 +155,9 @@ def expiry_plan(feed,visual,*,now):
     return {"classification":"SHADOW_ONLY","execution_allowed":False,"status":"PLAN_READY",
             "proof_ttl_seconds":900,"minimum_gap_seconds":180,
             "slots":slots,"fresh_rows_by_country":dict(fresh),
+            "fresh_country_date_pairs":len(fresh_dates),
+            "fresh_country_date_nights_pairs":len(date_nights),
+            "fresh_dates_by_country":dict(Counter(c for c,d in fresh_dates)),
             "expiring_rows_by_country":dict(expiring)}
 
 def main():
