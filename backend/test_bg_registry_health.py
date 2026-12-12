@@ -293,4 +293,56 @@ raise RuntimeError("TOP_LEVEL_MUST_NOT_RUN")
         with self.assertRaisesRegex(ValueError,"SELECTOR_CONTRACT"):
             self.v.selectors(raw)
 
+
+class CandidateRefreshContractTests(unittest.TestCase):
+    def setUp(self):
+        from scripts import prepare_bg_refresh_s37 as s37
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        self.s37=s37;self.s27=s37.s27
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.source=self.root/"s27";self.source.mkdir()
+        self.output=self.root/"s37"
+        self.publisher=self.root/"publisher.py";self.publisher.write_bytes(b"reviewed publisher")
+        self.enterContext(patch.object(self.s27,"REVIEWED_PUBLISHER",self.s27.digest(self.publisher.read_bytes())))
+        old=("PINS="+repr({s37.WORKER_PATH:s37.REVIEWED_WORKER,
+                         s37.PUBLISHER_PATH:self.s27.OLD_PUBLISHER})+"\n").encode()
+        self.enterContext(patch.object(self.s27,"REVIEWED_SHARED",{self.s27.digest(old)}))
+        self.shared=old.replace(self.s27.OLD_PUBLISHER.encode(),self.s27.REVIEWED_PUBLISHER.encode())
+        self.files={"shared_refresh.py":self.shared,"refresh.py":b"# refresh\n",
+                    "coverage_audit.py":b"# audit\n","run_from_lenovo.sh":b"# wrapper\n",
+                    "test_shared_refresh.py":b"# tests\n"}
+        self.write_source()
+    def write_source(self):
+        for name,raw in self.files.items():(self.source/name).write_bytes(raw)
+        (self.source/"FILES.sha256").write_text("".join(
+            self.s27.digest(raw)+"  "+name+"\n" for name,raw in self.files.items()))
+    def prepare(self):
+        return self.s37.prepare(self.source,self.output,self.publisher)
+    def test_separate_package_preserves_original_and_exact_pin(self):
+        report=self.prepare()
+        self.assertFalse(report["execution_allowed"])
+        self.assertEqual(report["provider_requests"],0)
+        self.assertEqual((self.source/"shared_refresh.py").read_bytes(),self.shared)
+        files=self.s27.read_package(self.output,self.publisher)
+        self.assertEqual(files["shared_refresh.py"],self.shared.replace(
+            self.s37.REVIEWED_WORKER.encode(),self.s37.CANDIDATE.encode()))
+        for name in self.files:
+            if name!="shared_refresh.py":self.assertEqual(files[name],self.files[name])
+        with self.assertRaises(FileExistsError):self.prepare()
+    def test_rehashed_guard_change_is_rejected(self):
+        self.files["shared_refresh.py"]+=b"# unexpected guard change\n"
+        self.write_source()
+        with self.assertRaisesRegex(ValueError,"S27_SOURCE_REVIEW_REQUIRED"):self.prepare()
+        self.assertFalse(self.output.exists())
+    def test_wrong_pin_placement_is_rejected_even_if_review_hash_matches(self):
+        self.files["shared_refresh.py"]=self.shared.replace(
+            self.s37.WORKER_PATH.encode(),b"other.py")
+        self.write_source()
+        self.s27.REVIEWED_SHARED.add(self.s27.digest(self.files["shared_refresh.py"].replace(
+            self.s27.REVIEWED_PUBLISHER.encode(),self.s27.OLD_PUBLISHER.encode())))
+        with self.assertRaisesRegex(ValueError,"PINS_AST_CONTRACT"):self.prepare()
+        self.assertFalse(self.output.exists())
+
 if __name__=="__main__":unittest.main()
