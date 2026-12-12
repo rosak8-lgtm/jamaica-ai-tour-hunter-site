@@ -112,3 +112,5 @@ from backend.test_bg_registry_health import RefreshCompatibilityTests
 from backend.test_bg_registry_health import MulticityHealthTests
 
 from backend.test_bg_registry_health import WorkerCityContractTests
+
+from backend.test_bg_registry_health import CityRotationCandidateTests
