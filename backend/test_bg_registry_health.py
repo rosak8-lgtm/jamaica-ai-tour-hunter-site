@@ -505,4 +505,52 @@ class BundleHoldDiagnosticsTests(unittest.TestCase):
         r=self.inspect((self.b.digest(b"data")+"  support.py\n").encode())
         self.assertEqual(r["reason"],"MANIFEST_FILE_UNSAFE")
 
+
+class InstalledManifestMigrationTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from scripts import prepare_bg_deployment_s38 as b
+        self.b=b
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.files={name:("# "+name+"\n").encode() for name in b.LEGACY_FILES-b.ARCHIVE_ONLY}
+        for name,data in self.files.items():(self.root/name).write_bytes(data)
+        self.old=b.digest(self.files["site_bot.py"])
+        self.new=b.digest(b"# proposed worker\n")
+        self.capture=b.digest(self.files["capture_bg_v148.js"])
+        for name,value in (("REVIEWED_WORKER",self.old),("CANDIDATE",self.new),("REVIEWED_CAPTURE",self.capture)):
+            self.enterContext(patch.object(b,name,value))
+        self.raw="".join((b.digest(self.files[name]) if name in self.files and name!="capture_bg_v148.js" else "0"*64)
+                         +"  "+name+"\n" for name in sorted(b.LEGACY_FILES)).encode()
+        self.enterContext(patch.object(b,"LEGACY_MANIFEST",b.digest(self.raw)))
+    def test_exact_legacy_migration_only_verified_installed_files(self):
+        verified=self.b.inspect_manifest(self.raw,self.root)
+        self.assertEqual(set(verified),set(self.files))
+        self.assertEqual(verified["capture_bg_v148.js"],self.capture)
+        replacement=self.b.next_manifest(self.raw)
+        self.assertIn((self.capture+"  capture_bg_v148.js").encode(),replacement)
+        self.assertIn((self.new+"  site_bot.py").encode(),replacement)
+        for name in self.b.ARCHIVE_ONLY:self.assertNotIn(name.encode(),replacement)
+        # The replacement itself uses the ordinary strict validation path.
+        from unittest.mock import patch
+        (self.root/"site_bot.py").write_bytes(b"# proposed worker\n")
+        with patch.object(self.b,"REVIEWED_WORKER",self.new):
+            self.assertEqual(len(self.b.inspect_manifest(replacement,self.root)),6)
+    def test_unknown_capture_never_accepted(self):
+        (self.root/"capture_bg_v148.js").write_bytes(b"unknown")
+        with self.assertRaisesRegex(ValueError,"CAPTURE_REVIEW_REQUIRED"):
+            self.b.inspect_manifest(self.raw,self.root)
+    def test_changed_manifest_cannot_use_legacy_exception(self):
+        with self.assertRaises(ValueError):self.b.inspect_manifest(self.raw+b"\n",self.root)
+    def test_present_archive_file_or_missing_runtime_file_stops(self):
+        p=self.root/"README_RU.md"
+        p.symlink_to(self.root/"missing")
+        with self.assertRaisesRegex(ValueError,"ARCHIVE_FILE_PRESENT"):
+            self.b.inspect_manifest(self.raw,self.root)
+        p.unlink()
+        (self.root/"bg_browser_v148.py").unlink()
+        with self.assertRaisesRegex(ValueError,"MANIFEST_FILE_MISSING"):
+            self.b.inspect_manifest(self.raw,self.root)
+
 if __name__=="__main__":unittest.main()
