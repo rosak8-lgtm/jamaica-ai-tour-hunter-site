@@ -156,6 +156,38 @@ def install(home,bundle,*,control=ctl,gate=gates):
         elif stopped:
             print("S39_TIMER_LEFT_STOPPED_PAIR_REVIEW_REQUIRED")
 
+def install_stopped(home,bundle,*,control=ctl,gate=gates):
+    """Explicit owner-approved cold deployment after the same normal gates.
+    Never starts, stops, enables or unmasks any unit. An external concurrent
+    administrator must not operate these units during the maintenance window.
+    """
+    root=home/".local/opt/jamaica-website-bg-bot-v1"
+    old,new=contract(root,bundle)
+    gate(home)
+    def idle():
+        if control("show",TIMER,"-p","Unit","--value")!=SERVICE:
+            raise ValueError("TIMER_UNIT_MISMATCH")
+        if str(root/"site_bot.py") not in control("show",SERVICE,"-p","ExecStart","--value"):
+            raise ValueError("SERVICE_PATH_MISMATCH")
+        if control("show",TIMER,"-p","ActiveState","--value")!="inactive":
+            raise ValueError("TIMER_NOT_INACTIVE")
+        if control("show",SERVICE,"-p","ActiveState","--value")!="inactive":
+            raise ValueError("SERVICE_NOT_IDLE")
+    idle()
+    lock=home/".local/state/jamaica-site-bg-bot/lock"
+    with existing_lock(lock):
+        gate(home)
+        idle()
+        if contract(root,bundle)!=(old,new):raise ValueError("BUNDLE_CHANGED")
+        def verify():
+            validate_installed_pair(root,new)
+            idle()
+        replace_pair(root,old,new,verify=verify)
+    return {"status":"S48_CODE_INSTALLED_TIMER_LEFT_INACTIVE",
+            "worker_sha256":CANDIDATE,"production_code_changed":True,
+            "provider_requests_by_installer":0,"service_control_performed":False,
+            "forced_service_start":False,"live_search_verified":False}
+
 def preflight(home,bundle,*,control=ctl,gate=gates):
     """Read-only deployment diagnostics; never authorizes an operation."""
     root=home/".local/opt/jamaica-website-bg-bot-v1"
@@ -195,15 +227,17 @@ def main():
     mode=p.add_mutually_exclusive_group()
     mode.add_argument("--apply-reviewed",action="store_true")
     mode.add_argument("--check-only",action="store_true")
+    mode.add_argument("--apply-reviewed-stopped",action="store_true")
     a=p.parse_args()
     if a.check_only:
         print(json.dumps(preflight(Path.home(),a.bundle),indent=2))
         return 0
-    if not a.apply_reviewed:
+    if not (a.apply_reviewed or a.apply_reviewed_stopped):
         print("S39_EXPLICIT_DEPLOYMENT_REQUIRED")
         return 2
     try:
-        print(json.dumps(install(Path.home(),a.bundle),indent=2))
+        action=install_stopped if a.apply_reviewed_stopped else install
+        print(json.dumps(action(Path.home(),a.bundle),indent=2))
     except (OSError,ValueError,TypeError,subprocess.SubprocessError):
         print("S39_HOLD_REVIEW_LOCAL_PAIR_AND_TIMER")
         return 2

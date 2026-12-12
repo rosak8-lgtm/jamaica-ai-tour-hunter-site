@@ -544,6 +544,66 @@ class GuardedRotationInstallTests(unittest.TestCase):
         self.assertEqual(result["checks"]["local_gates"],"PASS")
 
 
+    def stopped_control(self,*args):
+        self.assertEqual(args[0],"show")
+        self.commands.append(args)
+        if args[1]==self.i.TIMER:
+            return self.i.SERVICE if "Unit" in args else "inactive"
+        return str(self.root/"site_bot.py") if "ExecStart" in args else "inactive"
+
+    def test_stopped_install_never_changes_units(self):
+        from unittest.mock import patch
+        with patch.object(self.i,"contract",return_value=(self.old,self.new)):
+            result=self.i.install_stopped(self.home,self.home/"bundle",
+                control=self.stopped_control,gate=lambda _:None)
+        self.assertEqual(self.i.pair(self.root),self.new)
+        self.assertEqual(len(self.commands),12)
+        self.assertTrue(self.i.verified_pair(self.root,self.new))
+        self.assertFalse(result["service_control_performed"])
+        self.assertFalse(result["live_search_verified"])
+
+    def test_stopped_install_rejects_quarantine_and_stale_registry(self):
+        from unittest.mock import patch
+        for reason in ("NETWORK_GUARD_NOT_CLEAR","REGISTRY_NOT_CURRENT"):
+            def gate(home):raise ValueError(reason)
+            with patch.object(self.i,"contract",return_value=(self.old,self.new)):
+                with self.assertRaisesRegex(ValueError,reason):
+                    self.i.install_stopped(self.home,self.home/"bundle",
+                        control=self.stopped_control,gate=gate)
+        self.assertEqual(self.commands,[])
+        self.assertEqual(self.i.pair(self.root),self.old)
+
+    def test_stopped_install_rechecks_gate_under_lock(self):
+        from unittest.mock import patch
+        calls=[]
+        def gate(home):
+            calls.append(home)
+            if len(calls)==2:raise ValueError("NETWORK_GUARD_NOT_CLEAR")
+        with patch.object(self.i,"contract",return_value=(self.old,self.new)):
+            with self.assertRaisesRegex(ValueError,"NETWORK_GUARD_NOT_CLEAR"):
+                self.i.install_stopped(self.home,self.home/"bundle",
+                    control=self.stopped_control,gate=gate)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(self.i.pair(self.root),self.old)
+
+    def test_stopped_install_rejects_active_timer_and_rolls_back_on_change(self):
+        from unittest.mock import patch
+        for threshold in (1,3):
+            seen=[]
+            def control(*args):
+                result=self.stopped_control(*args)
+                if args[1]==self.i.TIMER and "ActiveState" in args:
+                    seen.append(1)
+                    if len(seen)>=threshold:return "active"
+                return result
+            with patch.object(self.i,"contract",return_value=(self.old,self.new)):
+                with self.assertRaisesRegex(ValueError,"TIMER_NOT_INACTIVE"):
+                    self.i.install_stopped(self.home,self.home/"bundle",
+                        control=control,gate=lambda _:None)
+            self.assertEqual(self.i.pair(self.root),self.old)
+            self.assertTrue(self.i.verified_pair(self.root,self.old))
+
+
 class BundleHoldDiagnosticsTests(unittest.TestCase):
     def setUp(self):
         import tempfile
