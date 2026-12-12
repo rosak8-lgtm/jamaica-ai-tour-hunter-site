@@ -195,5 +195,72 @@ class Tests(unittest.TestCase):
         self.assertEqual(result[3]["status"],"DIRECTORY_IDENTITY_HOLD")
         self.assertEqual(read.call_count,1)
 
+    def populate_all_cities(self):
+        """Entirely synthetic fixtures, confined to the test temp directory."""
+        from scripts.bg_origin_scope import Scope
+        from scripts.bg_scoped_evidence import save_staged_batch
+        from urllib.parse import urlencode
+        from backend.test_bg_route_first_visual_gate import bundle
+        cid=self.staged["country_id"]
+        self.registry["cities"]["100510397223"]="Иркутск"
+        self.registry["pairs"].append({"origin_id":"100510397223","origin":"Иркутск",
+            "country_id":cid,"country":"Таиланд","transport_indicator":3})
+        for i in range(58):
+            oid=str(100510398000+i)
+            origin="Тестовый город "+str(i)
+            self.registry["cities"][oid]=origin
+            self.registry["pairs"].append({"origin_id":oid,"origin":origin,
+                "country_id":cid,"country":"Таиланд","transport_indicator":3})
+            scope=Scope(oid,origin,cid,"Таиланд")
+            p=copy.deepcopy(self.staged["records"][0]["preview"])
+            p["origin"]=origin
+            p["id"]=scope.preview_id(p["hotel_id"],p["depart_date"],p["nights"],p["room"])
+            r,f=bundle(p,self.now)
+            r.update(origin_city_id=oid,page_url="https://www.bgoperator.ru/price.shtml?"+urlencode(
+                {"flt":cid,"flt2":oid,"action":"price","id_price":r["source_price_list_id"],
+                 "data":"12.12.2026"}))
+            f["origin_city_id"]=oid
+            price={"preview_id":p["id"],"source_price_list_id":r["source_price_list_id"],
+                   "browser_session_digest":r["browser_session_digest"],
+                   "observed_at_utc":f["flight_checked_at_utc"],"price_total_rub":100000+i}
+            self.assertEqual(save_staged_batch(self.staging,self.registry,oid,cid,
+                [(r,f,p,price)],now=self.now),[p["id"]])
+        self.write(self.registry_path,self.registry)
+
+    def test_sixty_city_end_to_end_staging_projection(self):
+        self.populate_all_cities()
+        feed,visual,ids,stats=self.run_bridge()
+        self.assertEqual(stats["files"],59)
+        self.assertEqual(stats["added"],59)
+        self.assertEqual(len({r["origin"] for r in feed["previews"]}),60)
+        self.assertEqual(len({r["id"] for r in feed["previews"]}),60)
+        proofs={p["preview_id"]:p for p in visual["entries"]}
+        for r in feed["previews"][1:]:
+            self.assertEqual(ids[r["id"]],(r["origin"],r["country"]))
+            self.assertEqual(r["price_observed_at_utc"],proofs[r["id"]]["observed_at_utc"])
+            self.assertFalse(r["bookable"])
+            self.assertTrue(proofs[r["id"]]["both_green_planes_seen"])
+            self.assertTrue(proofs[r["id"]]["route_best_price_seen"])
+        # One invalid flight must not invalidate other cities.
+        bad=self.staging/"100510398000-100410000051.json"
+        data=json.loads(bad.read_text())
+        data["records"][0]["flight"]["back_green"]=False
+        self.write(bad,data)
+        feed,visual,ids,stats=self.run_bridge()
+        self.assertEqual(stats["added"],58)
+        self.assertNotIn("Тестовый город 0",{r["origin"] for r in feed["previews"]})
+
+    def test_sixty_city_recovery_never_replays_expired_prices(self):
+        self.populate_all_cities()
+        # A refreshed directory must not revive old observations.
+        future=self.now+timedelta(minutes=16)
+        self.registry["observed_at_utc"]=future.isoformat()
+        self.write(self.registry_path,self.registry)
+        # The legacy feed has independently refreshed proofs in this simulation.
+        self.visual["entries"][0]["observed_at_utc"]=future.isoformat()
+        result=self.run_bridge(future)
+        self.assert_legacy(result)
+        self.assertEqual(result[3]["reasons"].get("stale"),59)
+
 if __name__ == "__main__":
     unittest.main()
