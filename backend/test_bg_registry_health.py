@@ -405,8 +405,14 @@ class GuardedRotationInstallTests(unittest.TestCase):
         self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.root=self.home/".local/opt/jamaica-website-bg-bot-v1"
         self.root.mkdir(parents=True)
-        self.old=(b"# old\n",b"old manifest\n")
-        self.new=(b"# new\n",b"new manifest\n")
+        self.support=self.root/"support.py"
+        self.support.write_bytes(b"# unchanged support\n")
+        def paired(code):
+            manifest=(i.digest(code)+"  site_bot.py\n"+
+                      i.digest(self.support.read_bytes())+"  support.py\n").encode()
+            return code,manifest
+        self.old=paired(b"# old\n")
+        self.new=paired(b"# new\n")
         for name,data in zip(("site_bot.py","FILES.sha256"),self.old):
             (self.root/name).write_bytes(data)
             (self.root/name).chmod(0o600)
@@ -464,6 +470,32 @@ class GuardedRotationInstallTests(unittest.TestCase):
         self.assertFalse(result["live_search_verified"])
         self.assertNotIn(("start",self.i.SERVICE),self.commands)
         self.assertIn(("start",self.i.TIMER),self.commands)
+
+
+    def test_post_write_verification_failure_restores_original_pair(self):
+        def fail():raise ValueError("synthetic post-write failure")
+        with self.assertRaisesRegex(ValueError,"synthetic post-write"):
+            self.i.replace_pair(self.root,self.old,self.new,verify=fail)
+        self.assertEqual(self.i.pair(self.root),self.old)
+        self.assertTrue(self.i.verified_pair(self.root,self.old))
+
+    def test_support_file_changed_during_install_blocks_timer_resume(self):
+        from unittest.mock import patch
+        original=self.i.replace_pair
+        def replace(root,old,new,*,verify):
+            def altered():
+                self.support.write_bytes(b"# unexpected change\n")
+                verify()
+            return original(root,old,new,verify=altered)
+        with patch.object(self.i,"contract",return_value=(self.old,self.new)), \
+             patch.object(self.i,"replace_pair",side_effect=replace):
+            with self.assertRaisesRegex(ValueError,"MANIFEST_HASH"):
+                self.i.install(self.home,self.home/"bundle",control=self.control,gate=lambda _:None)
+        self.assertEqual(self.i.pair(self.root),self.old)
+        self.assertIn(("stop",self.i.TIMER),self.commands)
+        self.assertNotIn(("start",self.i.TIMER),self.commands)
+        self.assertFalse(self.i.verified_pair(self.root,self.old))
+
 
 
 class BundleHoldDiagnosticsTests(unittest.TestCase):
