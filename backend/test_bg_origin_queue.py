@@ -118,3 +118,5 @@ from backend.test_bg_registry_health import CityRotationCandidateTests
 from backend.test_bg_registry_health import WorkerRotationAcceptanceTests
 
 from backend.test_bg_registry_health import CandidateRefreshContractTests
+
+from backend.test_bg_registry_health import WorkerDeploymentBundleTests
