@@ -1,7 +1,6 @@
 """Read-only city diagnostics. No supplier calls, no publication, no writes."""
 import json
 import os
-import stat
 from collections import Counter
 from datetime import datetime,timezone
 from pathlib import Path
@@ -37,7 +36,7 @@ def audit(registry,staging,*,now):
                 entries.append((item.stat(follow_symlinks=False).st_mtime_ns,item.name,m.groups()))
     except (OSError,ValueError):
         result["scan_status"]="STAGING_MISSING_OR_UNSAFE"
-        return result
+        entries=[]
     for _,name,key in sorted(entries,reverse=True):
         if key not in scopes:
             errors["scope_not_in_registry"]+=1
