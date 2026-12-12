@@ -671,3 +671,8 @@ for(const name of ['index.html','preview.html','application-detail.html','quote.
 console.log('JAMAICA_BRAND_ONLY_CUSTOMER_COPY_PASS');
 
 assert.ok(page.includes("selectedMatchCount=variantTotal;")&&page.includes("const delay=selectedMatchCount>0?180000:30000;"),"Empty selected search refreshes published files even when other countries have offers");
+
+assert.ok(page.includes('Это не означает, что у туроператора нет туров')&&
+ page.includes('Каталог загружен не полностью. Проверяем доступные разделы')&&
+ page.includes('const hasCity=verifiedRows().some(x=>x.origin===city)'),
+ 'Distinguish city data gap and incomplete publication from no filter match');
