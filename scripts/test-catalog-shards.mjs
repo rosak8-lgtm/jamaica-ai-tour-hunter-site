@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+import {createHash,webcrypto} from 'node:crypto';
+const hashRows=rows=>createHash("sha256").update(JSON.stringify(rows.map(row=>
+ Object.fromEntries(Object.keys(row).sort().map(k=>[k,row[k]])))),"utf8").digest("hex");
 
 const source=fs.readFileSync('scripts/catalog-shards.js','utf8');
 new vm.Script(source,{filename:'catalog-shards.js'});
@@ -25,14 +28,14 @@ assert.ok(existing.previews.length>0||
 const first={...model,id:'p_'+'1'.repeat(24)};
 const second={...model,id:'p_'+'2'.repeat(24)};
 const root={...existing,previews:[first],shards:[{
-  path:'tour-previews-shards/part-001.json',count:1,sha256:'a'.repeat(64)
+  path:'tour-previews-shards/part-001.json',count:1,sha256:hashRows([second])
 }],total_published_previews:2};
 const part={schema:'jamaica.tour-preview-shard.v1',
   refreshed_at_utc:root.refreshed_at_utc,bookable:false,
   quote_verified:false,availability_verified:false,previews:[second]};
 const files={'./tour-previews-shards/part-001.json':part};
 let hits=0;
-const context={window:{},AbortSignal,fetch:async (path,options)=>{
+const context={window:{},AbortSignal,crypto:webcrypto,TextEncoder,fetch:async (path,options)=>{
  assert.ok(options.signal instanceof AbortSignal,'Every shard fetch must have a real abort signal');
  hits++;
  const data=files[path];
@@ -73,7 +76,7 @@ await assert.rejects(()=>catalog.allPreviews({...root,shards:[{
 files['./tour-previews-shards/part-001.json']={...part,refreshed_at_utc:'2020-01-01T00:00:00Z'};
 await assert.rejects(()=>catalog.allPreviews(root),/INCOMPLETE_SHARDED_CATALOG/);
 files['./tour-previews-shards/part-001.json']={...part,previews:[first]};
-await assert.rejects(()=>catalog.allPreviews(root),/DUPLICATE_SHARDED_PREVIEW/);
+await assert.rejects(()=>catalog.allPreviews({...root,shards:[{...root.shards[0],sha256:hashRows([first])}]}),/DUPLICATE_SHARDED_PREVIEW/);
 files['./tour-previews-shards/part-001.json']={...part,previews:[{...second,bookable:true}]};
 await assert.rejects(()=>catalog.allPreviews(root),/INCOMPLETE_SHARDED_CATALOG/);
 
@@ -82,9 +85,9 @@ await assert.rejects(()=>catalog.allPreviews(root),/INCOMPLETE_SHARDED_CATALOG/)
 const seven=Array.from({length:7},(_,i)=>({
   ...model,id:"p_"+(i+10).toString(16).padStart(24,"0")
 }));
-const wideParts=seven.map((_,i)=>({
+const wideParts=seven.map((row,i)=>({
   path:"tour-previews-shards/part-"+String(i+1).padStart(3,"0")+".json",
-  count:1,sha256:"b".repeat(64)
+  count:1,sha256:hashRows([row])
 }));
 const wideRoot={...existing,previews:[first],shards:wideParts,
   total_published_previews:8};
@@ -96,7 +99,7 @@ const widePages=Object.fromEntries(wideParts.map((part,i)=>[
     previews:[seven[i]]}
 ]));
 let activeShards=0,maxActiveShards=0;
-const wideContext={window:{},AbortSignal,fetch:async (path,options)=>{
+const wideContext={window:{},AbortSignal,crypto:webcrypto,TextEncoder,fetch:async (path,options)=>{
  assert.ok(options.signal instanceof AbortSignal,'Every shard fetch must have a real abort signal');
   activeShards++;
   maxActiveShards=Math.max(maxActiveShards,activeShards);
@@ -121,7 +124,7 @@ assert.equal((await wideContext.window.JamaicaCatalog.findPreview(
    missing shard once, and still find tours in later successful shards. */
 const firstShard="./tour-previews-shards/part-001.json";
 let brokenCalls=0;
-const brokenContext={window:{},AbortSignal,fetch:async (path,options)=>{
+const brokenContext={window:{},AbortSignal,crypto:webcrypto,TextEncoder,fetch:async (path,options)=>{
  assert.ok(options.signal instanceof AbortSignal,'Every shard fetch must have a real abort signal');
  if(path===firstShard){
   brokenCalls++;
@@ -145,7 +148,7 @@ await assert.rejects(()=>brokenContext.window.JamaicaCatalog.findPreview(
  wideRoot,"p_"+'f'.repeat(24)),/INCOMPLETE_SHARDED_CATALOG/,
  'An incomplete catalog cannot honestly claim that an absent tour does not exist');
 let transientCalls=0;
-const transient={window:{},AbortSignal,fetch:async (path,options)=>{
+const transient={window:{},AbortSignal,crypto:webcrypto,TextEncoder,fetch:async (path,options)=>{
  assert.ok(options.signal instanceof AbortSignal,'Every shard fetch must have a real abort signal');
  if(path===firstShard&&transientCalls++===0)
   return {ok:false,json:async()=>null};
@@ -162,7 +165,7 @@ console.log('JAMAICA_SHARDED_60000_LOADER_TEST_PASS');
 let releaseSlow,notifyFast,timer;
 const slow=new Promise(resolve=>{releaseSlow=resolve;});
 const fast=new Promise(resolve=>{notifyFast=resolve;});
-const progressive={window:{},AbortSignal,fetch:async path=>{
+const progressive={window:{},AbortSignal,crypto:webcrypto,TextEncoder,fetch:async path=>{
  if(path===firstShard)await slow;
  return {ok:!!widePages[path],json:async()=>widePages[path]};
 }};
@@ -183,7 +186,7 @@ assert.equal((await loading).length,8);
 assert.equal(snapshots[0].length,1,"Later batches cannot mutate earlier snapshots");
 
 /* Reject a whole shard containing a duplicate, including its valid prefix. */
-const duplicateRoot={...root,shards:[{...root.shards[0],count:2}],total_published_previews:3};
+const duplicateRoot={...root,shards:[{...root.shards[0],count:2,sha256:hashRows([second,first])}],total_published_previews:3};
 files[firstShard]={...part,previews:[second,first]};
 const atomic=[];
 await assert.rejects(()=>catalog.allPreviews(duplicateRoot,(batch)=>atomic.push(batch.length)),
@@ -193,3 +196,16 @@ const page=fs.readFileSync("index.html","utf8");
 assert.ok(page.includes("done<total||rows.length!==advertisedTotal"),
  "Final partial batch must be displayed even when an earlier shard fails");
 console.log("JAMAICA_S28_PROGRESSIVE_AND_PARTIAL_SHARDS_PASS");
+
+/* A shape-valid price or hotel mutation cannot survive manifest verification. */
+files[firstShard]={...part,previews:[{...second,hotel:second.hotel+" (changed)"}]};
+await assert.rejects(()=>catalog.allPreviews(root),/INCOMPLETE_SHARDED_CATALOG/);
+await assert.rejects(()=>catalog.findPreview(root,second.id),/INCOMPLETE_SHARDED_CATALOG/);
+files[firstShard]={...part,previews:[{...second,price_reference_rub:123456,price_reference_party:"TWO_ADULTS"}]};
+await assert.rejects(()=>catalog.allPreviews(root),/INCOMPLETE_SHARDED_CATALOG/);
+files[firstShard]={...part,previews:[Object.fromEntries(Object.entries(second).reverse())]};
+assert.equal((await catalog.allPreviews(root)).length,2,"Key order must not change digest");
+const noCrypto={window:{},AbortSignal,TextEncoder,fetch:async()=>({ok:true,json:async()=>part})};
+vm.runInNewContext(source,noCrypto);
+await assert.rejects(()=>noCrypto.window.JamaicaCatalog.allPreviews(root),/INCOMPLETE_SHARDED_CATALOG/);
+console.log("JAMAICA_S29_SHARD_DIGEST_FAIL_CLOSED_PASS");
