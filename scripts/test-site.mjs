@@ -193,6 +193,30 @@ assert.equal(new Set(countries.map(c=>c.n)).size,251);
 
 assert.ok(page.includes("...countries.map(c=>c.n)"),"All directory countries selectable in sidebar");
 assert.ok(page.includes("agencySearchContact")&&page.includes("tel:+79025695094")&&page.includes("mailto:jamaica.ta@mail.ru"),"Owner contact available on zero results");
+// S47: owner-only email draft, explicit action and safe query encoding.
+const s47Context={};
+vm.runInNewContext(fs.readFileSync('scripts/search-recovery.js','utf8'),s47Context);
+const s47Draft=s47Context.JamaicaSearchRecovery.managerDraft;
+const s47Options={origins:['Иркутск'],countries:['Таиланд'],today:'2026-12-12',travelers:Travelers};
+const s47Query={origin:'Иркутск',country:'Таиланд',date:'2027-01-01',dateTo:'2027-01-15',
+ nights:[10,7,10],rooms:[{adults:2,child_ages:[5]},{adults:1,child_ages:[]}],
+ budget:90000,hotel:'Hotel & Spa'};
+const s47Params=new URLSearchParams(s47Draft(s47Query,'Пхукет',s47Options));
+assert.deepEqual([...s47Params.keys()],['subject','body']);
+assert.match(s47Params.get('body'),/Иркутск/);
+assert.match(s47Params.get('body'),/7, 10/);
+assert.match(s47Params.get('body'),/Hotel & Spa/);
+assert.match(s47Params.get('body'),/Номер 2/);
+assert.match(s47Params.get('body'),/не бронирование/);
+assert.equal(s47Draft({...s47Query,hotel:'x\nBcc: bad@example.com'},'',s47Options),null);
+assert.equal(s47Draft({...s47Query,origin:'Unknown'},'',s47Options),null);
+assert.equal(s47Draft({...s47Query,rooms:[{adults:0,child_ages:[]}]},'',s47Options),null);
+assert.equal(s47Draft(s47Query,'bad\r\n',s47Options),null);
+assert.equal(s47Draft({...s47Query,date:'2026-01-01'},'',s47Options),null);
+assert.ok(page.includes('mail.addEventListener("click",()=>{')&&
+ page.includes('mail.href=managerAddress+(draft||"")')&&
+ page.includes('Сайт ничего не отправляет автоматически.'));
+console.log('JAMAICA_S47_MANAGER_DRAFT_PASS');
 const forbidden=/WhatsApp|wa\.me|mailto:(?!jamaica\.ta@mail\.ru["'])|Библио-Глобус|библио-глобус|PEGAS|bgoperator/i;
 for(const [name,source] of [['index',page],['tour',detail],['checkout',checkout]]){
  assert.ok(!forbidden.test(source),name+': no vendor branding or messenger');
