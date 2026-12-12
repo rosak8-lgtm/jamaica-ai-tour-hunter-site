@@ -83,9 +83,21 @@ class OriginQueue:
             c=self.db.execute("SELECT * FROM control").fetchone()
             if c["token"] or t<c["next_allowed"]:
                 return None
-            r=self.db.execute("""SELECT * FROM scopes WHERE enabled=1 AND next_due<=?
-                ORDER BY CASE WHEN last_attempt IS NULL THEN 0 ELSE 1 END,
-                last_attempt,priority,origin_id,country_id LIMIT 1""",(t,)).fetchone()
+            # City-first fairness: a large city with many unvisited countries
+            # must not consume every initial slot before other cities get one.
+            # All enabled scopes contribute to city history, including those
+            # temporarily not due. Within a city retain oldest-scope rotation.
+            r=self.db.execute("""WITH city_history AS (
+                SELECT origin_id,MAX(last_attempt) AS city_last
+                FROM scopes WHERE enabled=1 GROUP BY origin_id
+              )
+              SELECT s.* FROM scopes AS s JOIN city_history AS h
+                ON s.origin_id=h.origin_id
+              WHERE s.enabled=1 AND s.next_due<=?
+              ORDER BY CASE WHEN h.city_last IS NULL THEN 0 ELSE 1 END,
+                h.city_last,
+                CASE WHEN s.last_attempt IS NULL THEN 0 ELSE 1 END,
+                s.last_attempt,s.priority,s.origin_id,s.country_id LIMIT 1""",(t,)).fetchone()
             if not r:
                 return None
             token=uuid4().hex
