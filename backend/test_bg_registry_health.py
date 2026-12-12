@@ -465,4 +465,44 @@ class GuardedRotationInstallTests(unittest.TestCase):
         self.assertNotIn(("start",self.i.SERVICE),self.commands)
         self.assertIn(("start",self.i.TIMER),self.commands)
 
+
+class BundleHoldDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from scripts import prepare_bg_deployment_s38 as b
+        self.b=b
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+    def inspect(self,raw):
+        try:self.b.inspect_manifest(raw,self.root)
+        except (OSError,ValueError) as exc:return self.b.hold_report(exc)
+        self.fail("Invalid manifest admitted")
+    def test_missing_and_mismatched_file_report_line_and_entry(self):
+        raw=("0"*64+"  support.py\n").encode()
+        r=self.inspect(raw)
+        self.assertEqual((r["reason"],r["manifest_line"],r["manifest_entry"]),
+                         ("MANIFEST_FILE_MISSING",1,"support.py"))
+        (self.root/"support.py").write_bytes(b"changed")
+        r=self.inspect(raw)
+        self.assertEqual((r["reason"],r["manifest_line"],r["manifest_entry"]),
+                         ("MANIFEST_HASH",1,"support.py"))
+        self.assertFalse(r["execution_allowed"])
+        self.assertEqual(r["provider_requests"],0)
+    def test_unsupported_manifest_line_does_not_echo_raw_content(self):
+        r=self.inspect(b"secret arbitrary path /private/token\n")
+        self.assertEqual(r["reason"],"MANIFEST_LINE")
+        self.assertEqual(r["manifest_line"],1)
+        self.assertNotIn("secret",str(r))
+        self.assertNotIn("manifest_entry",r)
+    def test_unknown_exception_is_redacted(self):
+        r=self.b.hold_report(ValueError("PRIVATE_SECRET"))
+        self.assertEqual(r["reason"],"UNCLASSIFIED_CONTRACT")
+        self.assertNotIn("PRIVATE_SECRET",str(r))
+        self.assertEqual(self.b.hold_report(FileNotFoundError("/private/token"))["reason"],"FILE_MISSING")
+    def test_symlink_manifest_entry_still_rejected(self):
+        target=self.root/"target";target.write_bytes(b"data")
+        (self.root/"support.py").symlink_to(target)
+        r=self.inspect((self.b.digest(b"data")+"  support.py\n").encode())
+        self.assertEqual(r["reason"],"MANIFEST_FILE_UNSAFE")
+
 if __name__=="__main__":unittest.main()
