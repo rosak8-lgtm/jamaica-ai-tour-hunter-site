@@ -9,7 +9,25 @@ from scripts.bg_scoped_evidence import (
 )
 from scripts.catalog_property_identity import build_hotel_index, public_operator_name
 
+from types import MappingProxyType
+
+def _hotel_index(directory):
+    hotels=build_hotel_index(directory)
+    return MappingProxyType({
+        str(h["id"]):(*hotels[str(h["id"])],public_operator_name(h.get("resort"))[:100])
+        for h in directory["hotels"]})
+
+def prepare_projector(directory):
+    """One immutable validated directory snapshot for a local projection batch."""
+    index=_hotel_index(directory)
+    def prepared(staged,registry,*,now,diagnostics=None):
+        return _project(staged,registry,lambda:index,now=now,diagnostics=diagnostics)
+    return prepared
+
 def project(staged,registry,directory,*,now,diagnostics=None):
+    return _project(staged,registry,lambda:_hotel_index(directory),now=now,diagnostics=diagnostics)
+
+def _project(staged,registry,get_hotels,*,now,diagnostics=None):
     """Return paired public rows/proofs, never internal source IDs or sessions."""
     if not isinstance(now,datetime) or now.tzinfo is None:
         raise ValueError("CLOCK_REQUIRED")
@@ -19,8 +37,7 @@ def project(staged,registry,directory,*,now,diagnostics=None):
         or not isinstance(staged["records"],list) or len(staged["records"])>MAX_RECORDS):
         raise ValueError("SCOPED_LEDGER_INVALID")
     scope=validated_registry_scope(registry,staged["origin_id"],staged["country_id"],now)
-    hotels=build_hotel_index(directory)
-    hotel_rows={str(h["id"]):h for h in directory["hotels"]}
+    hotels=get_hotels()
     rows=[]; proofs=[]; seen=set()
     def count(key):
         if diagnostics is not None:
@@ -58,7 +75,7 @@ def project(staged,registry,directory,*,now,diagnostics=None):
         rows.append({
             "id":uid,"hotel_id":hid,"hotel":hotels[hid][0],
             "country":scope.country,"origin":scope.origin,
-            "resort":public_operator_name(hotel_rows[hid].get("resort"))[:100],
+            "resort":hotels[hid][2],
             "room":p["room"],"depart_date":p["depart_date"],"nights":p["nights"],
             "status":"REFERENCE_PRICE_LIST_ONLY",
             "price_reference_rub":price["price_total_rub"],
