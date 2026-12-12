@@ -71,6 +71,16 @@ def collect(state_path,directory,read,now,*,diagnostics=None):
                 reasons[name]="NO_ATTEMPT";continue
             if attempt.get("ok") is not True:
                 reasons[name]="ATTEMPT_NOT_SUCCESSFUL";continue
+            # An observation can follow its reserved attempt by at most
+            # ten minutes. Beyond 130 minutes no linked calendar can be
+            # fresh, regardless of the file contents. Avoid reading it.
+            try:
+                at=stamp(attempt.get("at"))
+                if at>now:raise ValueError("STAMP")
+                if now-at>timedelta(minutes=130):
+                    reasons[name]="STALE_OR_UNLINKED";continue
+            except (ValueError,TypeError,OverflowError):
+                reasons[name]="STAMP";continue
             jobs.append((cid,name,dict(attempt)))
 
         def read_calendar(job):
