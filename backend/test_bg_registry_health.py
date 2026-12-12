@@ -111,4 +111,57 @@ class RefreshCompatibilityTests(unittest.TestCase):
         with (self.source/"FILES.sha256").open("a") as f:f.write("a"*64+"  ../other\n")
         with self.assertRaisesRegex(ValueError,"MANIFEST_NAME"):self.run_prepare()
 
+
+class MulticityHealthTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.now=datetime(2026,12,12,9,tzinfo=timezone.utc)
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.reg={"schema":"jamaica.origin-registry.v1","classification":"SEARCH_SCOPE_ONLY_NOT_OFFERS",
+            "source":"BG_FLTX","observed_at_utc":self.now.isoformat(),
+            "cities":{"100510397223":"Иркутск","100510397252":"Красноярск"},
+            "countries":{"100410000047":"Египет"},
+            "pairs":[{"origin_id":i,"origin":n,"country_id":"100410000047",
+                      "country":"Египет","transport_indicator":2}
+                     for i,n in (("100510397223","Иркутск"),("100510397252","Красноярск"))]}
+        self.path=self.root/"100510397252-100410000047.json"
+    def audit(self):
+        from scripts.bg_multicity_health import audit
+        return audit(self.reg,self.root,now=self.now)
+    def write(self):
+        import json
+        self.path.write_text(json.dumps({"schema":"jamaica.bg-scoped-evidence-staging.v1",
+            "classification":"PRIVATE_ONLY_NOT_PUBLIC_OFFERS","origin_id":"100510397252",
+            "country_id":"100410000047","records":[
+                {"flight":{"flight_checked_at_utc":self.now.isoformat()}},
+                {"flight":{"flight_checked_at_utc":(self.now-timedelta(seconds=901)).isoformat()}},
+                {"flight":{"flight_checked_at_utc":"bad"}}]}))
+        self.path.chmod(0o600)
+    def test_missing_city_records_not_market_availability(self):
+        r=self.audit()
+        self.assertEqual(r["cities"]["Красноярск"]["status"],"NO_STAGED_RECORDS")
+        self.assertEqual(r["cities"]["Иркутск"]["status"],"LEGACY_SEPARATE_CONTOUR")
+        self.assertFalse(r["execution_allowed"])
+        self.assertEqual(r["provider_requests"],0)
+    def test_recent_timestamp_does_not_grant_publication(self):
+        self.write()
+        r=self.audit()["cities"]["Красноярск"]
+        self.assertEqual(r["recent_timestamps"],1)
+        self.assertEqual(r["expired_timestamps"],1)
+        self.assertEqual(r["invalid_timestamps"],1)
+        self.assertEqual(r["status"],"RECENT_TIMESTAMPS_REQUIRE_STRICT_PROOF_CHECK")
+    def test_expired_registry_blocks_city_even_with_recent_timestamps(self):
+        self.write()
+        self.reg["observed_at_utc"]=(self.now-timedelta(hours=25)).isoformat()
+        r=self.audit()["cities"]["Красноярск"]
+        self.assertEqual(r["status"],"REGISTRY_EXPIRED")
+        self.assertEqual(r["recent_timestamps"],1)
+    def test_unsafe_staging_never_claims_empty_inventory(self):
+        self.root.chmod(0o755)
+        r=self.audit()
+        self.assertEqual(r["scan_status"],"STAGING_MISSING_OR_UNSAFE")
+        self.assertEqual(r["cities"]["Красноярск"]["status"],"AUDIT_INCOMPLETE")
+        self.root.chmod(0o700)
+
 if __name__=="__main__":unittest.main()

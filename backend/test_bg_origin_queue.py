@@ -78,3 +78,5 @@ class OriginQueueTests(unittest.TestCase):
 from backend.test_bg_registry_health import Tests as RegistryHealthTests
 
 from backend.test_bg_registry_health import RefreshCompatibilityTests
+
+from backend.test_bg_registry_health import MulticityHealthTests

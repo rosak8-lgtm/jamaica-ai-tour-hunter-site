@@ -435,7 +435,8 @@ def main():
                        "IRKUTSK_ROWS_LEAKED_TO_MOSCOW")
                 ensure(page.locator("#sourceSearchCoverage").is_hidden(),
                        "IRKUTSK_SOURCE_METADATA_LEAKED_TO_MOSCOW")
-                ensure("Свежих проверенных туров пока нет" in page.locator("#departureStatus").inner_text(),
+                ensure("В нашей текущей публикации нет свежих проверенных туров" in page.locator("#departureStatus").inner_text() and
+                       "наличие у оператора не установлено" in page.locator("#departureStatus").inner_text(),
                        "CITY_WITHOUT_PROOFS_NOT_EXPLAINED")
                 ensure(page.locator("#nightChoices input:checked").count()==2,
                        "CITY_CHANGE_LOST_SELECTED_NIGHTS")

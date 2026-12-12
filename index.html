@@ -1460,9 +1460,14 @@ function renderTourPreviewsBody(reset){
  const frag=document.createDocumentFragment();
  if(!list.length&&previewsLoaded){
    const requested=$("destination").value.trim();
-   target.append(el("div","empty",
+   const city=$("departure").value;
+   const hasCity=verifiedRows().some(x=>x.origin===city);
+   const message=!previewFullLoaded?
+      "Каталог загружен не полностью. Проверяем доступные разделы; отсутствие совпадений пока не установлено.":
+      !hasCity?"Из города «"+city+"» пока нет свежих проверенных вариантов в нашем каталоге. Это не означает, что у туроператора нет туров. Вы можете выбрать другой город с проверенными вариантами.":
       requested?"Для направления «"+requested+"» пока нет свежих вариантов по выбранным параметрам. Попробуйте другие даты или страны.":
-      "Пока нет свежих вариантов по выбранным параметрам. Измените условия поиска."));
+      "Пока нет свежих вариантов по выбранным параметрам. Измените условия поиска.";
+   target.append(el("div","empty",message));
  }
  for(const x of list.slice(previewVisible,previewVisible+30)){
    const card=el("article","offerCard tourResultCard");
@@ -1579,7 +1584,7 @@ function renderTourPreviewsBody(reset){
  });
  $("departureStatus").textContent=!previewsLoaded?"Проверяем текущий каталог…":
    cityRows.length?"Всего свежих вариантов из города (все страны и даты): "+cityRows.length.toLocaleString("ru-RU"):
-   "Город в справочнике. Свежих проверенных туров пока нет.";
+   (!previewFullLoaded?"Каталог загружен не полностью; данные города уточняются.":"Город в справочнике. В нашей текущей публикации нет свежих проверенных туров; наличие у оператора не установлено.");
  const alternativeScopeSection=$("otherOriginCountrySection");
  const alternativeScopeChoices=$("otherOriginCountryChoices");
  const alternativeScopes=otherOriginCountryOptions(verifiedRows(),$("departure").value,permittedCities);
