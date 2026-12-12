@@ -171,5 +171,29 @@ class Tests(unittest.TestCase):
         self.assertEqual(result[3]["files"],1)
         self.assertEqual(result[3]["status"],"READ_BUDGET_REACHED")
 
+    def test_one_hotel_index_across_multiple_scope_files(self):
+        from unittest.mock import patch
+        from scripts import bg_scoped_public_projection as projection
+        # Second file contains a duplicate scope under a different filename:
+        # it must not leak rows. The index is still built just once.
+        bad=self.staging/"100510397252-100410000051.json"
+        self.write(bad,self.staged)
+        with patch.object(projection,"build_hotel_index",wraps=projection.build_hotel_index) as index:
+            feed,visual,ids,stats=self.run_bridge()
+        self.assertEqual(index.call_count,1)
+        self.assertEqual(stats["files"],2)
+        self.assertEqual(stats["rejected"],1)
+        self.assertEqual(len(ids),1)
+
+    def test_invalid_directory_holds_without_reading_ledgers(self):
+        from unittest.mock import patch
+        from scripts import bg_scoped_publisher_bridge as bridge
+        self.directory["hotels"].append(copy.deepcopy(self.directory["hotels"][0]))
+        with patch.object(bridge,"private_json",wraps=bridge.private_json) as read:
+            result=self.run_bridge()
+        self.assert_legacy(result)
+        self.assertEqual(result[3]["status"],"DIRECTORY_IDENTITY_HOLD")
+        self.assertEqual(read.call_count,1)
+
 if __name__ == "__main__":
     unittest.main()

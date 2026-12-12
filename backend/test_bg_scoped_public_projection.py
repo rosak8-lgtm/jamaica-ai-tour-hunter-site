@@ -75,4 +75,15 @@ class Tests(unittest.TestCase):
     def test_wrong_registry(self):
         self.reg["pairs"]=[]
         with self.assertRaises(ValueError):self.run_projection()
+    def test_prepared_projection_equivalent_and_immutable(self):
+        from scripts.bg_scoped_public_projection import prepare_projector
+        prepared=prepare_projector(self.directory)
+        expected=self.run_projection()
+        self.assertEqual(prepared(self.data,self.reg,now=self.now),expected)
+        self.directory["hotels"][0]["name"]="Changed directory name"
+        self.directory["hotels"][0]["resort"]="Changed resort"
+        self.assertEqual(prepared(self.data,self.reg,now=self.now),expected)
+        self.assertNotEqual(self.run_projection(),expected)
+        self.assertEqual(prepared(self.data,self.reg,now=self.now+timedelta(minutes=16)),([],[]))
+
 if __name__=="__main__":unittest.main()

@@ -13,7 +13,7 @@ import os
 import re
 import stat
 
-from scripts.bg_scoped_public_projection import project
+from scripts.bg_scoped_public_projection import prepare_projector
 from scripts.bg_scoped_evidence import MAX_BYTES, instant
 from scripts.bot_visual_sidecar import MAX_PUBLIC_RECORDS, validate_public_feed
 
@@ -99,6 +99,13 @@ def extend(published, visual, directory, registry_path, staging_root, *, now):
     admitted = {}
     remaining = MAX_READ_BYTES
     ordered=sorted(entries,reverse=True)
+    if not ordered or len(proofs)>=MAX_PUBLIC_RECORDS or len(rows)>=60_000:
+        return published, visual, {}, stats
+    try:
+        projector=prepare_projector(directory)
+    except (ValueError,TypeError,KeyError,AttributeError):
+        stats.update(status="DIRECTORY_IDENTITY_HOLD",reasons={"directory_invalid":1})
+        return published, visual, {}, stats
     def read_project(job):
         name,limit=job
         size=limit  # Failed reads conservatively charge the reserved budget.
@@ -107,7 +114,7 @@ def extend(published, visual, directory, registry_path, staging_root, *, now):
             if (staged.get("origin_id"),staged.get("country_id"))!=NAME.fullmatch(name).groups():
                 raise ValueError("SCOPED_FILENAME_MISMATCH")
             detail={}
-            candidates,evidence=project(staged,registry,directory,now=now,diagnostics=detail)
+            candidates,evidence=projector(staged,registry,now=now,diagnostics=detail)
             if not staged["records"]:detail["empty_files"]=1
             if len(candidates)!=len(evidence):raise ValueError("SCOPED_PAIR_MISMATCH")
             return size,candidates,evidence,detail,None
