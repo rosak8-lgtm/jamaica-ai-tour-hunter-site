@@ -76,4 +76,33 @@ class ExpiryPlanTests(unittest.TestCase):
         self.assertEqual(result["status"],"HOLD_INCOMPLETE_ROOT")
         self.assertEqual(result["slots"],[])
 
+    def test_expansion_prefers_distinct_countries_before_second_month(self):
+        self.feed["search_coverage"]["countries"].append(
+            {"country":"Индия","source_rows_observed":10,"sampled_departure_months":["2026-12","2027-01"]})
+        result=expiry_plan(self.feed,self.visual,now=self.now)
+        expansion=[s["country"] for s in result["slots"] if s["reason"]=="EXPANSION"]
+        self.assertEqual(expansion,["Египет","Индия"])
+        self.assertFalse(result["execution_allowed"])
+
+    def test_counts_unique_date_and_nights_not_hotel_volume(self):
+        self.feed["previews"][0]["nights"]=7
+        self.feed["previews"][1]["nights"]=10
+        original=self.feed["previews"][0]
+        duplicate=dict(original,id="p_"+"3"*24)
+        self.feed["previews"].append(duplicate)
+        self.feed["total_published_previews"]=3
+        self.visual["entries"].append(dict(self.visual["entries"][0],preview_id=duplicate["id"]))
+        result=expiry_plan(self.feed,self.visual,now=self.now)
+        self.assertEqual(result["fresh_country_date_pairs"],2)
+        self.assertEqual(result["fresh_country_date_nights_pairs"],2)
+        self.assertEqual(result["fresh_dates_by_country"],{"Китай":1,"Таиланд":1})
+        self.assertEqual(result["fresh_rows_by_country"],{"Китай":2,"Таиланд":1})
+
+    def test_irkutsk_midnight_excludes_elapsed_local_departure_day(self):
+        now=datetime(2026,11,30,17,tzinfo=timezone.utc)
+        row=self.feed["previews"][1]
+        row["price_observed_at_utc"]=now.isoformat()
+        self.visual["entries"][1]["observed_at_utc"]=now.isoformat()
+        self.assertEqual(expiry_plan(self.feed,self.visual,now=now)["fresh_rows_by_country"],{})
+
 if __name__=="__main__":unittest.main()
