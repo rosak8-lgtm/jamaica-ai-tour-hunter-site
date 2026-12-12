@@ -246,5 +246,25 @@ function historicalHotels(payload,criteria={},now=Date.now()){
  }
  return [...current.values()].sort((a,b)=>Date.parse(b.observed_at_utc)-Date.parse(a.observed_at_utc)||a.last_price_rub-b.last_price_rub||a.id.localeCompare(b.id));
 }
-root.JamaicaSearchRecovery=Object.freeze({analyze,departures,otherCountryOptions,dateOptions,otherCities,flexibleCities,representative,savedSearch,hourlyDateGroups,historicalHotels});
+// Build a local draft only; no transmission, storage or booking.
+function managerDraft(q,resort,context){
+ const safe=savedSearch(q,context);
+ if(!safe||typeof resort!=="string"||resort.length>100||/[<>\x00-\x1f\x7f]/.test(resort))return null;
+ const subject="JAMAICA — запрос на подбор тура";
+ const body=["Здравствуйте! Прошу проверить варианты путешествия.",
+  "Город вылета: "+safe.origin,
+  "Страна: "+(safe.country||"любая"),
+  "Даты: "+(safe.date||"любые")+" — "+(safe.dateTo||"без ограничения"),
+  "Ночей: "+(safe.nights.length?safe.nights.join(", "):"любая длительность"),
+  context.travelers.description(safe.rooms),
+  "Курорт: "+(resort||"любой"),
+  "Отель: "+(safe.hotel||"любой"),
+  "Бюджет на человека: "+(safe.budget?safe.budget+" ₽":"не задан"),
+  "Прошу уточнить наличие, состав тура и стоимость. Это запрос на подбор, не бронирование."].join("\r\n");
+ try{
+  const query="?subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(body);
+  return query.length<=6000?query:null;
+ }catch{return null;}
+}
+root.JamaicaSearchRecovery=Object.freeze({analyze,departures,otherCountryOptions,dateOptions,otherCities,flexibleCities,representative,savedSearch,hourlyDateGroups,historicalHotels,managerDraft});
 })(globalThis);
