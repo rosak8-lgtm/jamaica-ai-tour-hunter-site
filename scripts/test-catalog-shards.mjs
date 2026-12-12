@@ -109,8 +109,8 @@ const progress=[];
 const expanded=await wideContext.window.JamaicaCatalog.allPreviews(
   wideRoot,(batch,done,total)=>progress.push([batch.length,done,total]));
 assert.equal(maxActiveShards,6,"Use six bounded simultaneous shard fetches");
-assert.deepEqual(progress,[[1,0,7],[7,6,7],[8,7,7]],
-  "Country and hotel rows must become available before the last shard");
+assert.deepEqual(progress,Array.from({length:8},(_,i)=>[i+1,i,7]),
+  "Each completed shard must expose its country and hotel rows immediately");
 assert.equal(expanded.length,8);
 assert.equal((await wideContext.window.JamaicaCatalog.findPreview(
   wideRoot,seven[6].id)).id,seven[6].id,
@@ -135,7 +135,8 @@ await assert.rejects(()=>brokenContext.window.JamaicaCatalog.allPreviews(
  wideRoot,(batch,done,total)=>incomplete.push([batch.length,done,total])),
  /INCOMPLETE_SHARDED_CATALOG/);
 assert.equal(brokenCalls,2,'Retry a failed CDN shard exactly once');
-assert.deepEqual(incomplete,[[1,0,7],[6,6,7],[7,7,7]],
+assert.deepEqual(incomplete.map(p=>p[1]),[0,1,2,3,4,5,6,7]);
+assert.deepEqual(incomplete.at(-1),[7,7,7],
  'Other independently validated countries must survive one failed shard');
 assert.equal((await brokenContext.window.JamaicaCatalog.findPreview(
  wideRoot,seven[6].id)).id,seven[6].id,
@@ -156,3 +157,39 @@ assert.equal((await transient.window.JamaicaCatalog.allPreviews(wideRoot)).lengt
 assert.equal(transientCalls,2);
 
 console.log('JAMAICA_SHARDED_60000_LOADER_TEST_PASS');
+
+/* A blocked peer must not delay already validated countries. */
+let releaseSlow,notifyFast,timer;
+const slow=new Promise(resolve=>{releaseSlow=resolve;});
+const fast=new Promise(resolve=>{notifyFast=resolve;});
+const progressive={window:{},AbortSignal,fetch:async path=>{
+ if(path===firstShard)await slow;
+ return {ok:!!widePages[path],json:async()=>widePages[path]};
+}};
+vm.runInNewContext(source,progressive);
+const snapshots=[];
+const loading=progressive.window.JamaicaCatalog.allPreviews(wideRoot,(batch,done)=>{
+ snapshots.push(batch);
+ if(done===1)notifyFast(batch);
+});
+try{
+ const firstBatch=await Promise.race([fast,new Promise((_,reject)=>{
+  timer=setTimeout(()=>reject(Error("FAST_SHARD_BLOCKED_BY_PEER")),1000);
+ })]);
+ assert.equal(firstBatch.length,2);
+ assert.notEqual(firstBatch[1].id,seven[0].id);
+}finally{clearTimeout(timer);releaseSlow();}
+assert.equal((await loading).length,8);
+assert.equal(snapshots[0].length,1,"Later batches cannot mutate earlier snapshots");
+
+/* Reject a whole shard containing a duplicate, including its valid prefix. */
+const duplicateRoot={...root,shards:[{...root.shards[0],count:2}],total_published_previews:3};
+files[firstShard]={...part,previews:[second,first]};
+const atomic=[];
+await assert.rejects(()=>catalog.allPreviews(duplicateRoot,(batch)=>atomic.push(batch.length)),
+ /DUPLICATE_SHARDED_PREVIEW/);
+assert.deepEqual(atomic,[1,1],"Duplicate shard must not leak its valid prefix");
+const page=fs.readFileSync("index.html","utf8");
+assert.ok(page.includes("done<total||rows.length!==advertisedTotal"),
+ "Final partial batch must be displayed even when an earlier shard fails");
+console.log("JAMAICA_S28_PROGRESSIVE_AND_PARTIAL_SHARDS_PASS");
