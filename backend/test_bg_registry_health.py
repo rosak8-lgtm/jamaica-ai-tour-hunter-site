@@ -345,4 +345,54 @@ class CandidateRefreshContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"PINS_AST_CONTRACT"):self.prepare()
         self.assertFalse(self.output.exists())
 
+
+class WorkerDeploymentBundleTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from scripts import prepare_bg_deployment_s38 as b
+        self.b=b
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.install=self.root/"installed";self.install.mkdir()
+        self.worker=self.install/"site_bot.py";self.worker.write_bytes(b"# original\n")
+        self.candidate=self.root/"candidate.py";self.candidate.write_bytes(b"# candidate\n")
+        self.output=self.root/"bundle"
+        self.other=self.install/"support.py";self.other.write_bytes(b"# support\n")
+        self.old=b.digest(self.worker.read_bytes());self.new=b.digest(self.candidate.read_bytes())
+        self.enterContext(patch.object(b,"REVIEWED_WORKER",self.old))
+        self.enterContext(patch.object(b,"CANDIDATE",self.new))
+        self.enterContext(patch.object(b,"prepare",return_value=self.candidate.read_bytes()))
+        self.enterContext(patch.object(b,"verify",return_value={"status":"S36_ISOLATED_ACCEPTANCE_PASS"}))
+        self.manifest=self.install/"FILES.sha256"
+        self.raw=(self.old+"  ./site_bot.py\n"+b.digest(self.other.read_bytes())+" *support.py\n").encode()
+        self.manifest.write_bytes(self.raw)
+    def stage(self):
+        return self.b.stage(self.worker,self.candidate,self.output)
+    def test_bundle_has_exact_rollback_and_replacement(self):
+        r=self.stage()
+        self.assertEqual(r["manifest_entries_verified"],2)
+        self.assertFalse(r["execution_allowed"])
+        self.assertEqual((self.output/"rollback/site_bot.py").read_bytes(),self.worker.read_bytes())
+        self.assertEqual((self.output/"rollback/FILES.sha256").read_bytes(),self.raw)
+        self.assertEqual((self.output/"candidate/site_bot.py").read_bytes(),self.candidate.read_bytes())
+        self.assertEqual((self.output/"candidate/FILES.sha256").read_bytes(),self.new.encode()+self.raw[64:])
+        self.assertEqual(self.manifest.read_bytes(),self.raw)
+        with self.assertRaises(FileExistsError):self.stage()
+    def test_corrupt_support_file_and_duplicate_entry_fail_closed(self):
+        original=self.other.read_bytes()
+        self.other.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError,"MANIFEST_HASH"):self.stage()
+        self.other.write_bytes(original)
+        self.manifest.write_bytes(self.raw+self.raw.splitlines(keepends=True)[0])
+        with self.assertRaisesRegex(ValueError,"MANIFEST_NAME"):self.stage()
+        self.assertFalse(self.output.exists())
+    def test_candidate_hash_and_installation_output_rejected(self):
+        self.candidate.write_bytes(b"wrong")
+        with self.assertRaisesRegex(ValueError,"WORKER_HASH"):self.stage()
+        self.candidate.write_bytes(b"# candidate\n")
+        with self.assertRaisesRegex(ValueError,"OUTPUT_INSIDE_INSTALLATION"):
+            self.b.stage(self.worker,self.candidate,self.install/"bundle")
+        self.assertFalse(self.output.exists())
+
 if __name__=="__main__":unittest.main()
