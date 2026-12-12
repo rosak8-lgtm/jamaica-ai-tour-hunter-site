@@ -124,3 +124,5 @@ from backend.test_bg_registry_health import WorkerDeploymentBundleTests
 from backend.test_bg_registry_health import GuardedRotationInstallTests
 
 from backend.test_bg_registry_health import BundleHoldDiagnosticsTests
+
+from backend.test_bg_registry_health import InstalledManifestMigrationTests
