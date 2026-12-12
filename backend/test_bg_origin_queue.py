@@ -76,3 +76,5 @@ class OriginQueueTests(unittest.TestCase):
 
 # Existing CI explicitly selects this module; include the registry diagnostic suite.
 from backend.test_bg_registry_health import Tests as RegistryHealthTests
+
+from backend.test_bg_registry_health import RefreshCompatibilityTests
