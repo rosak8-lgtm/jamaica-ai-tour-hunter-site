@@ -44,6 +44,36 @@ class OriginQueueTests(unittest.TestCase):
         self.assertEqual({s[0] for s in order},{"Иркутск","Москва"})
         self.assertIsNone(self.q.claim(self.at(719)))
         self.assertIsNotNone(self.q.claim(self.at(720)))
+    def test_all_sixty_cities_before_second_country(self):
+        r=registry()
+        r["cities"]={"100510397223":"Иркутск",**{
+            str(100510398000+i):"Тестовый город "+str(i) for i in range(59)}}
+        r["countries"]={"100510397225":"Китай","100510397226":"Таиланд",
+                        "100510397227":"Вьетнам"}
+        r["pairs"]=[{"origin_id":o,"origin":name,"country_id":c,"country":cn}
+                    for o,name in r["cities"].items()
+                    for c,cn in r["countries"].items()]
+        self.assertEqual(self.q.sync(r),180)
+        rounds=[]
+        for i in range(180):
+            t=self.at(i*180)
+            token,s=self.q.claim(t)
+            rounds.append((s.origin,s.country))
+            self.q.finish(token,"NO_MATCH",t)
+        for offset in (0,60,120):
+            self.assertEqual(len({p[0] for p in rounds[offset:offset+60]}),60)
+        self.assertEqual(len(set(rounds)),180)
+
+    def test_city_history_includes_temporarily_not_due_scopes(self):
+        token,s=self.q.claim(self.t)
+        self.assertEqual(s.origin,"Иркутск")
+        self.q.finish(token,"NO_MATCH",self.t,retry_after=3600)
+        token,s=self.q.claim(self.at(180))
+        self.assertEqual(s.origin,"Москва")
+        self.q.finish(token,"NO_MATCH",self.at(180))
+        token,s=self.q.claim(self.at(360))
+        self.assertEqual((s.origin,s.country),("Иркутск","Китай"))
+
     def test_duplicate_and_bad_scope_atomic(self):
         r=registry()
         r["pairs"].append(r["pairs"][0])
