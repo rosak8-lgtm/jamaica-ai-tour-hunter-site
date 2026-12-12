@@ -84,12 +84,24 @@ def atomic_write(path,data):
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 
-def replace_pair(root,old,new,*,write=atomic_write):
+def validate_installed_pair(root,expected):
+    if pair(root)!=expected:raise ValueError("INSTALL_VERIFY")
+    inspect_manifest(expected[1],root,worker_pin=digest(expected[0]))
+
+def verified_pair(root,expected):
+    try:
+        validate_installed_pair(root,expected)
+        return True
+    except (OSError,ValueError,TypeError):
+        return False
+
+def replace_pair(root,old,new,*,write=atomic_write,verify=None):
     if pair(root)!=old:raise ValueError("LIVE_PAIR_CHANGED")
     try:
         write(root/"site_bot.py",new[0])
         write(root/"FILES.sha256",new[1])
         if pair(root)!=new:raise ValueError("INSTALL_VERIFY")
+        if verify is not None:verify()
     except BaseException:
         # Restore only code and its manifest, NEVER supplier or search state.
         write(root/"site_bot.py",old[0])
@@ -117,7 +129,7 @@ def install(home,bundle,*,control=ctl,gate=gates):
         stopped=True
         # Do not interrupt an in-flight provider request.
         if control("show",SERVICE,"-p","ActiveState","--value")!="inactive":
-            safe_to_resume=True
+            safe_to_resume=verified_pair(root,old)
             raise ValueError("SERVICE_NOT_IDLE")
         lock=home/".local/state/jamaica-site-bg-bot/lock"
         with existing_lock(lock):
@@ -126,19 +138,18 @@ def install(home,bundle,*,control=ctl,gate=gates):
                 if control("show",SERVICE,"-p","ActiveState","--value")!="inactive":
                     raise ValueError("SERVICE_NOT_IDLE")
                 if contract(root,bundle)!=(old,new):raise ValueError("BUNDLE_CHANGED")
-                replace_pair(root,old,new)
+                replace_pair(root,old,new,verify=lambda:validate_installed_pair(root,new))
             finally:
                 # A failed or interrupted pair write must not resume the timer
                 # unless the exact old/new pair can be read back.
-                safe_to_resume=pair(root) in (old,new)
+                safe_to_resume=verified_pair(root,old) or verified_pair(root,new)
         return {"status":"S39_CODE_INSTALLED","worker_sha256":CANDIDATE,
                 "production_code_changed":True,"provider_requests_by_installer":0,
                 "forced_service_start":False,"live_search_verified":False}
     finally:
         if stopped and not safe_to_resume:
             # Lock contention or a failure before writes may leave old pair.
-            try:safe_to_resume=pair(root)==old
-            except (OSError,ValueError):safe_to_resume=False
+            safe_to_resume=verified_pair(root,old)
         if stopped and safe_to_resume:
             control("start",TIMER)
             if control("is-active",TIMER)!="active":raise ValueError("TIMER_RESTORE")
