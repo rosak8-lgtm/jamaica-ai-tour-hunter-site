@@ -235,4 +235,62 @@ class CityRotationCandidateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"PATCH_SCOPE"):
                 self.p.prepare(raw)
 
+
+class WorkerRotationAcceptanceTests(unittest.TestCase):
+    def setUp(self):
+        from scripts import verify_bg_city_rotation_s36 as v
+        from scripts import prepare_bg_city_rotation_s35 as p
+        import hashlib
+        from unittest.mock import patch
+        self.v=v
+        # Minimal synthetic worker contract: not the installed browser worker.
+        self.raw=('''
+def v96_wide_pick(registry,state,moment,validate):
+    if (moment-datetime.fromisoformat(registry["observed_at_utc"])).total_seconds()>86400:
+        return None
+    rows=[p for p in registry["pairs"] if p["origin_id"]!=CITY_ID]
+    rows=sorted(rows,key=lambda p:(p["country_id"],p["origin_id"]))
+    cursor=state.get("cursor",0)
+    for offset in range(len(rows)):
+        i=(cursor+offset)%len(rows)
+        p=rows[i]
+        old=_v77_age(state.get("v84_city_attempts",{}).get(p["origin_id"]+"|"+p["country_id"]),moment)
+        if old is not None and old<3600:continue
+        scope=validate(registry,p["origin_id"],p["country_id"],moment)
+        state["cursor"]=(i+1)%len(rows)
+        return scope
+    return None
+
+def v97_pick(registry,state,moment,validate,*,expansion_phase):
+    if expansion_phase%3==2:return v96_wide_pick(registry,state,moment,validate)
+    return None
+
+def v104_pick(registry,state,moment,validate,*,expansion_phase):
+'''+p.OLD+'''
+        pass
+    return v97_pick(registry,state,moment,validate,expansion_phase=expansion_phase)
+
+raise RuntimeError("TOP_LEVEL_MUST_NOT_RUN")
+''').encode()
+        self.enterContext(patch.object(p,"REVIEWED_WORKER",hashlib.sha256(self.raw).hexdigest()))
+    def test_isolated_acceptance_and_no_top_level_execution(self):
+        result=self.v.verify(self.raw)
+        self.assertEqual(result["original"]["wide_selections"],30)
+        self.assertEqual(result["candidate"]["wide_selections"],60)
+        self.assertEqual(result["candidate"]["unique_cities"],59)
+        self.assertTrue(result["expired_registry_rejected"])
+        self.assertTrue(result["recent_attempts_blocked"])
+        self.assertFalse(result["execution_allowed"])
+        self.assertEqual(result["provider_requests"],0)
+    def test_unreviewed_worker_and_missing_selector_are_rejected(self):
+        with self.assertRaisesRegex(ValueError,"WORKER_REVIEW_REQUIRED"):
+            self.v.verify(self.raw+b"\n")
+        with self.assertRaisesRegex(ValueError,"SELECTOR_CONTRACT"):
+            self.v.selectors(b"def v104_pick(): pass\n")
+    def test_selector_import_rejected(self):
+        raw=self.raw.replace(b"def v96_wide_pick(registry,state,moment,validate):",
+                             b"def v96_wide_pick(registry,state,moment,validate):\n    import os")
+        with self.assertRaisesRegex(ValueError,"SELECTOR_CONTRACT"):
+            self.v.selectors(raw)
+
 if __name__=="__main__":unittest.main()
