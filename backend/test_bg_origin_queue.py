@@ -73,3 +73,6 @@ class OriginQueueTests(unittest.TestCase):
             OriginQueue(self.path,global_gap=30)
         with self.assertRaises(ValueError):
             self.q.claim(datetime(2026,11,25))
+
+# Existing CI explicitly selects this module; include the registry diagnostic suite.
+from backend.test_bg_registry_health import Tests as RegistryHealthTests
