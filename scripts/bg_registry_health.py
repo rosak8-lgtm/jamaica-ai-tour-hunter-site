@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from collections import Counter
 from scripts.bg_origin_scope import Scope
-from scripts.bg_scoped_publisher_bridge import private_json, private_directory
 
 UTC=timezone.utc
 def stamp(value):
@@ -87,6 +86,7 @@ def report(reg,state,now):
     return result
 
 def main():
+    from scripts.bg_scoped_publisher_bridge import private_json, private_directory
     home=Path.home()
     def read(path,limit):
         try:
