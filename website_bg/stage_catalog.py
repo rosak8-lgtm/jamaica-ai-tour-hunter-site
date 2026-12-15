@@ -121,6 +121,21 @@ def save(root,bundle):
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 
+def stage_snapshot(root,registry,directory,snapshot,*,clock=lambda:datetime.now(timezone.utc)):
+    """Stage the exact refreshed snapshot. Hold replaces any previous stage."""
+    now=clock()
+    try:
+        private_directory(registry.parent)
+        with directory.open("rb") as stream:raw=stream.read(24_000_001)
+        if len(raw)>24_000_000:raise ValueError("DIRECTORY_SIZE")
+        bundle=stage(snapshot,private_json(registry,4_000_000)[0],json.loads(raw),now=now)
+        if bundle["status"]=="CANDIDATE_READY" and clock()>=instant(bundle["valid_until_utc"]):
+            bundle=hold(clock(),"EVIDENCE_RESERVE_EXHAUSTED")
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):
+        bundle=hold(now,"HOLD_STAGE_INPUT")
+    save(root,bundle)
+    return bundle
+
 def main():
     import sys
     sys.addaudithook(offline_guard)
