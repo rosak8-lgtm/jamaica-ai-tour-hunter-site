@@ -1,0 +1,14 @@
+[Unit]
+Description=JAMAICA independent website local evidence import
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/opt/jamaica-website-engine/release
+ExecStart=/usr/bin/python3 -B -m website_bg.minute_local
+UMask=0077
+NoNewPrivileges=yes
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=25%
+MemoryMax=384M
+TimeoutStartSec=50s
+Restart=no
