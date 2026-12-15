@@ -266,5 +266,31 @@ function managerDraft(q,resort,context){
   return query.length<=6000?query:null;
  }catch{return null;}
 }
-root.JamaicaSearchRecovery=Object.freeze({analyze,departures,otherCountryOptions,dateOptions,otherCities,flexibleCities,representative,savedSearch,hourlyDateGroups,historicalHotels,managerDraft});
+// Progressive contact enhancement: basic phone/email links work without JS.
+function bindManagerContact({email,copy,area,status,makeDraft}){
+ const base=email.getAttribute("href");
+ function draft(){
+  try{return makeDraft()||null;}catch{return null;}
+ }
+ email.addEventListener("click",()=>{
+  // Never reuse a previous draft after the customer changes filters.
+  const next=draft();
+  email.href=base+(next||"");
+  area.hidden=true;area.value="";
+  status.textContent=next?"Проверьте письмо в почтовом приложении перед отправкой.":"Откроется обычное письмо: укажите пожелания вручную.";
+ });
+ copy.addEventListener("click",()=>{
+  const next=draft();
+  email.href=base;
+  area.hidden=true;area.value="";
+  if(!next){status.textContent="Проверьте параметры поездки или напишите менеджеру вручную.";return;}
+  const body=new URLSearchParams(next).get("body");
+  if(!body)return;
+  area.value=body;area.hidden=false;
+  area.focus();area.select();
+  status.textContent="Скопируйте выделенный текст и отправьте менеджеру удобным способом. Запрос ещё не отправлен.";
+ });
+ copy.hidden=false;
+}
+root.JamaicaSearchRecovery=Object.freeze({analyze,departures,otherCountryOptions,dateOptions,otherCities,flexibleCities,representative,savedSearch,hourlyDateGroups,historicalHotels,managerDraft,bindManagerContact});
 })(globalThis);
