@@ -52,3 +52,7 @@ and proof shape do not independently establish origin or redistribution
 rights. Use stable export snapshots, not concurrently edited inputs. No
 manager-led sales flow. Existing contact functionality is not an automated
 booking mechanism. Rollback: revert website-only PR.
+
+## S55 — isolated atomic cache
+
+For a trusted stable export snapshot only, `python3 -B -m website_bg.cache --refresh-private-cache --export-dir /approved/export --registry /approved/registry.json --directory /approved/destination-directory.json` writes an atomic paired private snapshot under `~/.local/state/jamaica-website-engine/`. The parent must already exist and the target must be owner-only and not a symlink. No bot state or public catalog is written. `python3 -B -m website_bg.cache --read-private-cache` returns counts after rechecking expiry. An expired registry, invalid input or missing fresh evidence results in an empty/hold snapshot; readers must use current() rather than reading raw snapshot.json as inventory. Original observation and source validity times are retained. A 30-second reserve is kept before proof expiry. No public publication, scheduling, network requests or booking is enabled. The cache must be integrated into a separately reviewed website reader before production use. Rollback: revert website-only PR; remove only the isolated cache after review.
