@@ -18,4 +18,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run independent website tests
-        run: python3 -B -m unittest -v website_bg.test_plan
+        run: python3 -B -m unittest discover -v -s website_bg -p 'test_*.py'
