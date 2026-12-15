@@ -217,6 +217,44 @@ assert.ok(page.includes('mail.addEventListener("click",()=>{')&&
  page.includes('mail.href=managerAddress+(draft||"")')&&
  page.includes('Сайт ничего не отправляет автоматически.'));
 console.log('JAMAICA_S47_MANAGER_DRAFT_PASS');
+// S53: exercise the actual contact binding, with no catalog or network.
+function s53Element(value=""){
+ const callbacks={};
+ return {href:value,value:"",hidden:true,textContent:"",selected:false,
+  getAttribute:()=>value,addEventListener:(event,fn)=>{callbacks[event]=fn;},
+  click:()=>callbacks.click(),focus(){},select(){this.selected=true;}};
+}
+const s53Email=s53Element('mailto:jamaica.ta@mail.ru'),s53Copy=s53Element(),
+ s53Area=s53Element(),s53Status=s53Element();
+let s53Next=s47Draft(s47Query,'Пхукет',s47Options);
+s47Context.JamaicaSearchRecovery.bindManagerContact({
+ email:s53Email,copy:s53Copy,area:s53Area,status:s53Status,makeDraft:()=>s53Next});
+assert.equal(s53Copy.hidden,false);
+s53Email.click();
+assert.match(s53Email.href,/^mailto:jamaica\.ta@mail\.ru\?subject=/);
+assert.equal(s53Area.hidden,true);
+s53Next=s47Draft({...s47Query,hotel:'Second hotel'},'',s47Options);
+s53Copy.click();
+assert.equal(s53Area.hidden,false);
+assert.equal(s53Area.selected,true);
+assert.match(s53Area.value,/Second hotel/);
+assert.match(s53Status.textContent,/ещё не отправлен/);
+assert.equal(s53Email.href,'mailto:jamaica.ta@mail.ru');
+s53Email.click();
+assert.match(new URLSearchParams(s53Email.href.split('?')[1]).get('body'),/Second hotel/);
+s53Next=null;
+s53Email.click();
+assert.equal(s53Email.href,'mailto:jamaica.ta@mail.ru');
+assert.equal(s53Area.value,"");
+assert.equal(s53Area.hidden,true);
+s53Copy.click();
+assert.equal(s53Area.hidden,true);
+const s53Panel=page.match(/<section id="managerDirectContact"[\s\S]*?<\/section>/)?.[0];
+assert.ok(s53Panel&&s53Panel.includes('href="tel:+79025695094"')&&
+ s53Panel.includes('href="mailto:jamaica.ta@mail.ru"')&&!s53Panel.includes(' hidden aria-label'));
+assert.ok(page.indexOf('id="managerDirectContact"')<page.indexOf('id="marketplace"'));
+assert.ok(page.includes('window.JamaicaSearchRecovery.bindManagerContact({'));
+console.log('JAMAICA_S53_DIRECT_MANAGER_CONTACT_PASS');
 const forbidden=/WhatsApp|wa\.me|mailto:(?!jamaica\.ta@mail\.ru["'])|Библио-Глобус|библио-глобус|PEGAS|bgoperator/i;
 for(const [name,source] of [['index',page],['tour',detail],['checkout',checkout]]){
  assert.ok(!forbidden.test(source),name+': no vendor branding or messenger');
