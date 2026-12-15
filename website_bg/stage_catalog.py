@@ -52,6 +52,7 @@ def hold(now,reason):
             "booking_allowed":False}
 
 def stage(snapshot,registry,directory,*,now):
+    if not isinstance(now,datetime) or now.tzinfo is None:raise ValueError("CLOCK")
     now=now.astimezone(timezone.utc)
     health=registry_health(registry,now)
     if health["status"]!="CURRENT":return hold(now,"REGISTRY_NOT_CURRENT")
