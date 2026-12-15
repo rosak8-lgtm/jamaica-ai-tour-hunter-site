@@ -128,8 +128,10 @@ def main():
         if not a.candidate:
             result={k:v for k,v in result.items() if k not in ("feed","proof")}
         print(json.dumps(result,ensure_ascii=False,indent=2))
-    except (ValueError,OSError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):
-        print(json.dumps({"status":"HOLD_INPUT_REVIEW","provider_requests":0,"publication_allowed":False}))
+    except (ValueError,OSError,TypeError,KeyError,AttributeError,OverflowError,RecursionError) as exc:
+        safe={"REGISTRY_NOT_CURRENT","DIRECTORY_NOT_CURRENT","DIRECTORY_SIZE","FINAL_PAIR"}
+        reason=str(exc) if type(exc) is ValueError and str(exc) in safe else "INPUT_OR_PERMISSIONS_REVIEW"
+        print(json.dumps({"status":"HOLD_INPUT_REVIEW","reason":reason,"provider_requests":0,"publication_allowed":False}))
         return 2
     return 0
 
