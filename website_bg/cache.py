@@ -33,7 +33,10 @@ def current(obj,now):
         raise ValueError("CACHE_SCHEMA")
     start=instant(obj.get("generated_at_utc"));end=instant(obj.get("source_valid_until_utc"))
     if start is None or end is None or start>now+timedelta(seconds=30):raise ValueError("CACHE_CLOCK")
-    if obj.get("status")!="READY" or now>=end:return empty(now,"HOLD_OR_SOURCE_EXPIRED")
+    if obj.get("status")!="READY":
+        reason=obj.get("status")
+        return empty(now,reason if reason in ("NO_FRESH_EVIDENCE","REGISTRY_NOT_CURRENT","DIRECTORY_NOT_CURRENT","HOLD_INPUT","HOLD_CACHE_LIMIT","HOLD_OR_SOURCE_EXPIRED") else "HOLD_CACHE_STATUS")
+    if now>=end:return empty(now,"HOLD_OR_SOURCE_EXPIRED")
     if end>start+timedelta(days=1,seconds=60):raise ValueError("CACHE_SOURCE_CLOCK")
     feed,proof=obj["feed"],obj["proof"]
     if feed.get("schema")!="jamaica.tour-previews.v1" or any(feed.get(k) is not False for k in ("bookable","quote_verified","availability_verified")):raise ValueError("CACHE_FEED")
