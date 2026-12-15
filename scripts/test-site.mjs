@@ -194,7 +194,7 @@ assert.equal(new Set(countries.map(c=>c.n)).size,251);
 assert.ok(page.includes("...countries.map(c=>c.n)"),"All directory countries selectable in sidebar");
 assert.ok(page.includes("agencySearchContact")&&page.includes("tel:+79025695094")&&page.includes("mailto:jamaica.ta@mail.ru"),"Owner contact available on zero results");
 // S47: owner-only email draft, explicit action and safe query encoding.
-const s47Context={};
+const s47Context={URLSearchParams};
 vm.runInNewContext(fs.readFileSync('scripts/search-recovery.js','utf8'),s47Context);
 const s47Draft=s47Context.JamaicaSearchRecovery.managerDraft;
 const s47Options={origins:['Иркутск'],countries:['Таиланд'],today:'2026-12-12',travelers:Travelers};
