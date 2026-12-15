@@ -16,7 +16,15 @@ class MinuteLocalTests(unittest.TestCase):
             def refresh(root,source,registry,directory):
                 called.append((root,source,registry,directory))
                 return {"status":"NO_FRESH_EVIDENCE","feed":{"previews":[]}}
-            out=tick(home,refresh)
+            staged=[]
+            def stage(root,registry,directory,obj):
+                staged.append((root,registry,directory,obj))
+                return {"status":"NO_FRESH_EVIDENCE","candidate_rows":0}
+            out=tick(home,refresh,stage)
+            self.assertEqual(staged,[(called[0][0],called[0][2],called[0][3],
+                                      {"status":"NO_FRESH_EVIDENCE","feed":{"previews":[]}})])
+            self.assertEqual(out["stage_status"],"NO_FRESH_EVIDENCE")
+            self.assertEqual(out["staged_rows"],0)
             self.assertEqual(called,[(home/".local/state/jamaica-website-engine",
                 home/".local/share/jamaica-oracle-catalog",
                 home/".local/state/jamaica-multi-city-preflight/registry.json",
