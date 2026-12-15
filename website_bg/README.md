@@ -29,3 +29,26 @@ access arrangement and proven aggregate limit compliance.
 
 Rollback: remove this package/its separate CI or revert the PR.
 No installation or production integration in S52.
+
+## S54 — automated read-only projection
+
+Use only owner-approved, trusted exports (not arbitrary customer inputs).
+The export directory is private and contains the existing Irkutsk exact-source,
+route receipt and DOM-price JSON files and/or private-bg-scoped-staging.
+The registry and directory must be current; provide explicit paths. The
+existing validators are reused without modifying the bot or publisher.
+
+```sh
+python3 -B -m unittest discover -v -s website_bg -p 'test_*.py'
+python3 -B -m website_bg.project_exports --export-dir /approved/export \\
+  --registry /approved/registry.json --directory /approved/destination-directory.json
+```
+
+The default prints counts only. Optional --candidate prints a private paired
+feed/proof envelope to stdout, not a production catalog. Do not redirect it to
+existing bot or publication files. No provider calls, credential access,
+service control, Git mutation, booking or payment. Local file permissions
+and proof shape do not independently establish origin or redistribution
+rights. Use stable export snapshots, not concurrently edited inputs. No
+manager-led sales flow. Existing contact functionality is not an automated
+booking mechanism. Rollback: revert website-only PR.
