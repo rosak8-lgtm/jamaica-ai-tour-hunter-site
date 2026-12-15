@@ -114,6 +114,18 @@
    <span class="hint">Цены предварительные. Онлайн-бронирование и оплата пока недоступны.</span>
   </div>
  </form>
+ <section id="managerDirectContact" aria-label="Подбор тура менеджером JAMAICA" style="margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:12px">
+  <strong>Подбор тура менеджером — даже если в каталоге пока нет подходящих вариантов</strong>
+  <p class="micro">Сообщите пожелания. Менеджер уточнит реальные варианты, актуальные цены и условия оформления.</p>
+  <div class="formBottom" style="margin-top:10px">
+   <a class="btn btnTeal" href="tel:+79025695094">Позвонить: +7 902 569-50-94</a>
+   <a class="btn btnWhite" id="managerDirectEmail" href="mailto:jamaica.ta@mail.ru">Написать менеджеру</a>
+   <button class="btn btnWhite" type="button" id="managerDirectCopy" hidden>Подготовить текст запроса</button>
+  </div>
+  <p class="micro">Электронная почта: jamaica.ta@mail.ru. Запрос не является бронированием. Не отправляйте паспорт или данные карты.</p>
+  <p class="micro" id="managerDirectStatus" role="status" aria-live="polite"></p>
+  <textarea id="managerDirectBrief" aria-label="Текст запроса на подбор тура" rows="9" readonly hidden style="width:100%"></textarea>
+ </section>
 </section></div>
 <section class="wrap marketShelf" id="marketplace" aria-label="Витрина направлений JAMAICA">
  <div class="marketShelfHead"><div><h2>Куда полететь?</h2><p id="marketOrigin">Направления с недавно проверенными турами из выбранного города.</p></div><a href="#offers">Все результаты ↓</a></div>
@@ -639,6 +651,17 @@ updateFavoriteCounter();
 const sidebarCountry=$("filterCountry"),sidebarResort=$("filterResort");
 const sidebarNights=$("filterNights"),sidebarHotel=$("filterHotel");
 const sidebarBudget=$("filterBudget");
+// Independent of catalog fetching and result rendering. No network submission.
+window.JamaicaSearchRecovery.bindManagerContact({
+ email:$("managerDirectEmail"),copy:$("managerDirectCopy"),area:$("managerDirectBrief"),status:$("managerDirectStatus"),
+ makeDraft:()=>{
+   if(!travelerUI.commit()||!form.reportValidity())return null;
+   return window.JamaicaSearchRecovery.managerDraft(filters(),sidebarResort.value.trim(),{
+     origins:[...$("departure").options].map(o=>o.value),
+     countries:countries.map(c=>c.n),
+     today:new Date().toISOString().slice(0,10),travelers:Travelers});
+ }
+});
 let lastFilterCountry="";
 function replaceFilterOptions(select,items,placeholder,wanted){
  const frag=document.createDocumentFragment();
