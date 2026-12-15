@@ -77,4 +77,15 @@ class CatalogStageTests(unittest.TestCase):
         save(root,late)
         self.assertEqual(json.loads(target.read_bytes())["files"],{})
 
+    def test_integrated_stage_success_then_invalid_input(self):
+        from website_bg.stage_catalog import stage_snapshot
+        root=self.f.root
+        bundle=stage_snapshot(root,self.f.f.registry_path,self.f.directory,self.snapshot,clock=lambda:self.now)
+        self.assertEqual(bundle["status"],"CANDIDATE_READY")
+        self.assertEqual(json.loads((root/STAGE).read_bytes()),bundle)
+        self.f.directory.unlink()
+        bundle=stage_snapshot(root,self.f.f.registry_path,self.f.directory,self.snapshot,clock=lambda:self.now)
+        self.assertEqual(bundle["status"],"HOLD_STAGE_INPUT")
+        self.assertEqual(json.loads((root/STAGE).read_bytes())["files"],{})
+
 if __name__=="__main__":unittest.main()
