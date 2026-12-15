@@ -1,0 +1,31 @@
+# Independent website BG planner (S52)
+
+This package is deliberately separate from the existing tour bot and its
+systemd units, queues, credentials, databases and Telegram. No bot imports.
+No HTTP, no browser, no dispatch, no file writes. Standard library only.
+
+Input is an explicitly supplied JSON snapshot of jointly observed date/night
+pairs from an authorized website data source, not a live provider integration.
+Schema: jamaica.website-bg-calendar.v1; source: BG;
+classification: OBSERVED_CALENDAR_NOT_OFFERS; observed_at_utc: ISO UTC time;
+scopes: list of origin_id, origin, country_id, country, slots (null = unknown,
+or array of [YYYY-MM-DD,nights]), calendar_observed_at_utc (when slots known).
+Registry age <=24h, calendar age <=2h. These are local planning limits,
+not authorization or BG quotas. The planner checks shape/freshness, not
+the provenance of an arbitrary supplied file. No invented combinations.
+
+```sh
+python3 -B -m unittest -v website_bg.test_plan
+python3 -B -m website_bg.plan --snapshot /path/to/authorized-website-snapshot.json
+```
+
+All results are planning tasks, never prices, flights or inventory.
+Explicitly unknown/stale scopes are counted separately. Date filtering is
+UTC-based and not flight-level availability verification. Future dispatch
+must independently enforce aggregate provider quotas, authorization, holds,
+BEST PRICE and both green flight indicators, without modifying the bot.
+Do not run a second live provider consumer without an approved independent
+access arrangement and proven aggregate limit compliance.
+
+Rollback: remove this package/its separate CI or revert the PR.
+No installation or production integration in S52.
