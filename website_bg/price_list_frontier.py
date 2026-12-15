@@ -38,7 +38,7 @@ def plan(registry,observations,*,now):
     if health["status"]!="CURRENT":raise ValueError("REGISTRY_NOT_CURRENT")
     if not isinstance(observations,list) or len(observations)>MAX_CALENDARS:raise ValueError("OBSERVATIONS")
     scope={(p["origin_id"],p["country_id"]):p for p in registry["pairs"]}
-    groups=defaultdict(list);seen=set();stale=0;membership=0;unique_slots=set();raw_count=0;raw_memberships=0
+    groups=defaultdict(list);seen=set();stale=0;membership=0;slot_count=0;raw_count=0;raw_memberships=0
     for item in observations:
         c,a=item["calendar"],item["attempt"]
         key=(c["origin_id"],c["country_id"])
@@ -59,14 +59,14 @@ def plan(registry,observations,*,now):
             d=row["date"];days(d)
             if d in expected:raise ValueError("DUPLICATE_DATE")
             expected[d]=nights(row["nights"])
-        merged=defaultdict(set);ids=set();tasks=[]
+        merged=defaultdict(set);ids=set();tasks=[];unique_slots=set()
         for row in lists:
             d,sid=row["date"],row["id_price"]
             if d not in expected or not isinstance(sid,str) or not re.fullmatch(r"[0-9]{7,25}",sid) or (d,sid) in ids:raise ValueError("LIST_IDENTITY")
             ids.add((d,sid));ns=nights(row["nights"]);merged[d].update(ns)
             raw_memberships+=len(ns)
             if raw_memberships>MAX_MEMBERSHIPS:raise ValueError("MEMBERSHIP_LIMIT")
-            if not now.date()<=days(d)<=now.date()+timedelta(days=366):continue
+            if days(d)<now.date():continue
             valid=sorted(n for n in ns if n>=3)
             if not valid:continue
             p=scope[key]
@@ -74,8 +74,9 @@ def plan(registry,observations,*,now):
                           "depart_date":d,"id_price":sid,"advertised_nights":valid,
                           "calendar_observed_at_utc":t.isoformat()})
             membership+=len(valid)
-            unique_slots.update((key[0],key[1],d,n) for n in valid)
+            unique_slots.update((d,n) for n in valid)
         if dict(merged)!=expected or type(c.get("accepted_lists")) is not int or c["accepted_lists"]!=len(lists):raise ValueError("LIST_MISMATCH")
+        slot_count+=len(unique_slots)
         if tasks:
             p=scope[key]
             groups[key[0]].append((PRIORITY.get(p["country"],3),key[1],deque(sorted(tasks,key=lambda x:(x["depart_date"],x["id_price"])))))
@@ -88,7 +89,7 @@ def plan(registry,observations,*,now):
         if city:cities.append(city)
     return {"classification":"OFFLINE_PRICE_LIST_FRONTIER_NOT_OFFERS","registered_scopes":len(scope),
             "observed_scopes":len(seen),"unknown_scopes":len(scope)-len(seen),"stale_or_unlinked_scopes":stale,
-            "list_tasks":len(tasks),"list_duration_memberships":membership,"distinct_date_night_slots":len(unique_slots),
+            "list_tasks":len(tasks),"list_duration_memberships":membership,"distinct_date_night_slots":slot_count,
             "potential_grouped_units_saved":membership-len(tasks),"tasks":tasks,
             "provider_requests":0,"dispatch_allowed":False,"publication_allowed":False,"bookable":False}
 
@@ -105,14 +106,18 @@ def inspect_existing(home,now):
     if health["status"]!="CURRENT":return {"status":"REGISTRY_NOT_CURRENT","registered_scopes":health["pairs"],"provider_requests":0,"dispatch_allowed":False}
     s=private_json(state,2000000)[0]
     if s.get("schema")!="jamaica.site-bot.v1" or not isinstance(s.get("v140_calendar_attempts"),dict):raise ValueError("STATE")
-    observations=[];missing=0
+    observations=[];missing=0;remaining=24000000
     for p in reg["pairs"]:
         if p["origin_id"]!=IRKUTSK_ID:continue
         cid=p["country_id"];a=s["v140_calendar_attempts"].get(cid)
         if not isinstance(a,dict) or a.get("ok") is not True:continue
         try:timestamp(a.get("at"),now,timedelta(hours=2,minutes=10))
         except ValueError:continue
-        try:c=private_json(state.parent/f"api-calendar-v140-{cid}.json",8000000)[0]
+        try:
+            if remaining<2:raise ValueError("READ_BUDGET")
+            c,size=private_json(state.parent/f"api-calendar-v140-{cid}.json",min(8000000,remaining))
+            remaining-=size
+            if c.get("origin_id")!=IRKUTSK_ID or c.get("country_id")!=cid:raise ValueError("CALENDAR_FILE_SCOPE")
         except (OSError,ValueError):missing+=1;continue
         observations.append({"calendar":c,"attempt":a})
     latest=private_json(state,2000000)[0]
