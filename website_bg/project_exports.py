@@ -108,7 +108,9 @@ def project(root,directory,registry_path,*,now):
     for row in feed["previews"]:
         if row["id"] not in lookup or row["price_observed_at_utc"]!=lookup[row["id"]]["observed_at_utc"]:raise ValueError("FINAL_PAIR")
     return {"schema":"jamaica.website-bg-projection.v1","classification":"PRIVATE_CANDIDATE_NOT_PUBLICATION_AUTHORIZATION",
-        "generated_at_utc":now.isoformat(),"legacy_status":legacy_status,"legacy_rows":len(rows),
+        "generated_at_utc":now.isoformat(),
+        "source_valid_until_utc":min(instant(registry["observed_at_utc"])+timedelta(days=1),stamp+timedelta(days=7)).isoformat(),
+        "legacy_status":legacy_status,"legacy_rows":len(rows),
         "scoped":stats,"candidate_rows":len(feed["previews"]),"provider_requests":0,
         "production_changed":False,"publication_allowed":False,"booking_allowed":False,
         "feed":feed,"proof":proof}
