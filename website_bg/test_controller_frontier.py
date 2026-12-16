@@ -153,6 +153,24 @@ class HistoricalFrontierTests(unittest.TestCase):
         self.assertEqual(p["historical_incident_tasks_held"],1)
         self.assertFalse(any(x["id_price"]=="121110244039" for x in p["price_tasks"]))
 
+    def test_quarantine_without_optional_history(self):
+        r,v,h=incident_fixture()
+        refs=v["country_sources"][VN]["record"]["result"]["refs"]
+        refs.extend([dict(refs[0],date="2027-01-11",id_price="121110244039"),
+                     dict(refs[0],date="2027-01-12",id_price="121110244039"),
+                     dict(refs[0],date="2027-01-11",id_price="121110244040")])
+        p=make_plan(r,v,now=NOW)
+        keys={(x["id_price"],x["depart_date"]) for x in p["price_tasks"]}
+        self.assertNotIn(("121110244039","2027-01-11"),keys)
+        self.assertIn(("121110244039","2027-01-12"),keys)
+        self.assertIn(("121110244040","2027-01-11"),keys)
+        self.assertEqual(p["historical_incident_tasks_held"],1)
+        ranked=make_plan(r,v,now=NOW,historical_intents=h)
+        self.assertEqual(keys,{(x["id_price"],x["depart_date"]) for x in ranked["price_tasks"]})
+        self.assertEqual(p["provider_requests"],0)
+        self.assertFalse(p["dispatch_allowed"])
+        self.assertFalse(p["publication_allowed"])
+
     def test_prefix_changes_fail_closed(self):
         r,v,h=incident_fixture()
         v["rows"][190]=(191,v["rows"][190][1],"V148","price","OK")
