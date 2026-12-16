@@ -1,0 +1,143 @@
+"""Website-only planning from an in-process verified BG controller replay.
+
+No disk reads, credentials, network, dispatch or offer publication. The caller
+must obtain replay from the real pinned continue_batch.verify(), not untrusted
+JSON. A valid shape is not proof of authenticity. Catalog freshness is not price
+or availability freshness. The current controller provides Irkutsk only.
+"""
+from collections import Counter, defaultdict, deque
+from datetime import date, datetime, timedelta, timezone
+import re
+from zoneinfo import ZoneInfo
+from scripts.bg_origin_scope import IRKUTSK_ID
+from scripts.bg_registry_health import registry_health, stamp
+from website_bg.plan import PRIORITY
+
+TTL = timedelta(hours=24)
+MARGIN = timedelta(seconds=1200)
+MAX_LISTS = 100000
+MAX_MEMBERSHIPS = 2000000
+HEX = re.compile(r"[0-9a-f]{64}\Z")
+ID = re.compile(r"[0-9]{7,25}\Z")
+
+def need(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+def fair(groups):
+    """Round-robin cities, then countries, prioritizing VN/TH/CN initially."""
+    cities = deque(deque(q for _, _, q in sorted(groups[o], key=lambda x: x[:2]))
+                   for o in sorted(groups))
+    result = []
+    while cities:
+        city = cities.popleft()
+        q = city.popleft()
+        result.append(q.popleft())
+        if q:
+            city.append(q)
+        if city:
+            cities.append(city)
+    return result
+
+def make_plan(registry, replay, *, now):
+    need(isinstance(now, datetime) and now.tzinfo is not None, "CLOCK")
+    now = now.astimezone(timezone.utc)
+    health = registry_health(registry, now)
+    flags = dict(classification="CONTROLLER_CATALOG_PLAN_NOT_OFFERS",
+                 provider_requests=0, dispatch_allowed=False,
+                 publication_allowed=False, bookable=False)
+    if health["status"] != "CURRENT":
+        return dict(status="REGISTRY_NOT_CURRENT", registered_scopes=health["pairs"],
+                    price_tasks=[], discovery_tasks=[], **flags)
+    need(stamp(registry["observed_at_utc"]) <= now, "REGISTRY_FUTURE")
+    gate, rows, chain = replay["gate"], replay["rows"], replay["chain"]
+    need(isinstance(gate, tuple) and len(gate) == 4 and gate[2:] == (None, None)
+         and isinstance(rows, list) and bool(rows) and gate[1] == rows[-1][1]
+         and rows[-1][1] <= now.timestamp() and isinstance(chain, list)
+         and 0 < len(chain) <= 1000, "REPLAY_NOT_QUIET")
+    sources = replay["country_sources"]
+    seen = replay["active_country_seen"]
+    need(isinstance(sources, dict) and len(sources) <= 400 and isinstance(seen, set)
+         and len(seen) <= MAX_LISTS, "REPLAY_SHAPE")
+    proof = Counter()
+    for group in chain:
+        hashes = group.get("discovery_receipt_sha256", [])
+        need(isinstance(hashes, list) and len(hashes) <= 401
+             and all(isinstance(h, str) and HEX.fullmatch(h) for h in hashes),
+             "REPLAY_PROOF")
+        proof.update(hashes)
+    pairs = {(p["origin_id"], p["country_id"]): p for p in registry["pairs"]}
+    fresh, stale, missing_scope = set(), set(), 0
+    price_groups, discovery_groups = defaultdict(list), defaultdict(list)
+    list_count = memberships = sampled = 0
+    today = now.astimezone(ZoneInfo("Asia/Irkutsk")).date()
+    for cid, source in sorted(sources.items()):
+        receipt = source["receipt_sha256"]
+        need(isinstance(receipt, str) and HEX.fullmatch(receipt)
+             and proof[receipt] == 1, "UNLINKED_CATALOG")
+        obj = source["record"]
+        need(obj["operation"] == "files" and obj["origin_id"] == IRKUTSK_ID
+             and obj["session_reuse_confirmed"] is True
+             and obj["publication_allowed"] is False
+             and type(obj["verified_offers"]) is int and obj["verified_offers"] == 0,
+             "CONTROLLER_SCOPE")
+        d = obj["result"]
+        name = d["country"]
+        need(obj["scope"] == {"country_id": cid, "country": name}
+             and d["country_id"] == cid and isinstance(d["source_sha256"], str)
+             and HEX.fullmatch(d["source_sha256"])
+             and all(d[k] is False for k in ("source_authenticity_verified",
+                     "network_admission", "publication_allowed")), "CATALOG_SCOPE")
+        key = IRKUTSK_ID, cid
+        if key not in pairs:
+            missing_scope += 1
+            continue
+        p = pairs[key]
+        need(name == p["country"], "REGISTRY_COUNTRY_MISMATCH")
+        t = stamp(obj["observed_at_utc"])
+        need(t <= now, "CATALOG_FUTURE")
+        if now - t + MARGIN >= TTL:
+            stale.add(key)
+            continue
+        fresh.add(key)
+        refs = d["refs"]
+        need(isinstance(refs, list) and len(refs) <= MAX_LISTS, "CATALOG_LISTS")
+        list_count += len(refs)
+        need(list_count <= MAX_LISTS, "LIST_LIMIT")
+        tasks, identities = [], set()
+        for row in refs:
+            sid, day, ns = row["id_price"], row["date"], row["advertised_nights"]
+            need(row["country_id"] == cid and row["country"] == name
+                 and isinstance(sid, str) and ID.fullmatch(sid)
+                 and isinstance(day, str) and re.fullmatch(r"20\d{2}-\d{2}-\d{2}", day)
+                 and (day, sid) not in identities, "LIST_IDENTITY")
+            identities.add((day, sid))
+            need(isinstance(ns, list) and 1 <= len(ns) <= 180
+                 and all(type(n) is int and 1 <= n <= 180 for n in ns)
+                 and len(ns) == len(set(ns)), "NIGHTS")
+            memberships += len(ns)
+            need(memberships <= MAX_MEMBERSHIPS, "MEMBERSHIP_LIMIT")
+            valid = sorted(n for n in ns if n >= 3)
+            if date.fromisoformat(day) <= today or not valid:
+                continue
+            prior = (cid, sid, day) in seen
+            sampled += int(prior)
+            tasks.append(dict(origin_id=key[0], origin=p["origin"], country_id=cid,
+                              country=name, depart_date=day, id_price=sid,
+                              advertised_nights=valid, catalog_observed_at_utc=t.isoformat(),
+                              catalog_receipt_sha256=receipt, previously_sampled=prior))
+        if tasks:
+            price_groups[key[0]].append((PRIORITY.get(name, 3), cid,
+                deque(sorted(tasks, key=lambda x: (x["depart_date"], x["id_price"])))))
+    for key, p in pairs.items():
+        if key not in fresh:
+            reason = "STALE_CATALOG" if key in stale else "NO_VERIFIED_CATALOG"
+            task = dict(origin_id=key[0], origin=p["origin"], country_id=key[1],
+                        country=p["country"], reason=reason)
+            discovery_groups[key[0]].append((PRIORITY.get(p["country"], 3), key[1],
+                                             deque([task])))
+    prices, discovery = fair(price_groups), fair(discovery_groups)
+    return dict(status="PLANNED", registered_scopes=len(pairs), fresh_scopes=len(fresh),
+                stale_scopes=len(stale), sources_not_in_registry=missing_scope,
+                known_reservations=len(rows), previously_sampled_tasks=sampled,
+                price_tasks=prices, discovery_tasks=discovery, **flags)
