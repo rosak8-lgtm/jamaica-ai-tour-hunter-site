@@ -12,7 +12,7 @@ function read(feed,now=Date.now()){
     feed.bookable!==false||feed.quote_verified!==false||
     feed.availability_verified!==false||!Array.isArray(feed.entries)||
     feed.entries.length>MAX||!Number.isFinite(now))return new Map();
- const map=new Map();
+ const map=new Map(),seen=new Set();
  for(const e of feed.entries){
   if(!e||typeof e!=="object"||
      Object.keys(e).sort().join("|")!==
@@ -23,7 +23,9 @@ function read(feed,now=Date.now()){
     return new Map();
   }
   const time=Date.parse(e.observed_at_utc);
-  if(!Number.isFinite(time)||map.has(e.preview_id))return new Map();
+  if(!Number.isFinite(time)||seen.has(e.preview_id))return new Map();
+  // A duplicate is a feed conflict even when the first observation expired.
+  seen.add(e.preview_id);
   // Stale records are removed, not interpreted as missing market inventory.
   if(now-time>=-30000&&now-time<=TTL)map.set(e.preview_id,{
    preview_id:e.preview_id,observed_at_utc:e.observed_at_utc,
