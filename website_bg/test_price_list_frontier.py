@@ -61,10 +61,11 @@ class PriceListFrontierTests(unittest.TestCase):
         old_origin=o[0]["calendar"]["origin_id"]
         old_country=o[0]["calendar"]["country_id"]
         cid="100410419078"
-        r["cities"][IRKUTSK_ID]=r["cities"].pop(old_origin)
+        r["cities"].pop(old_origin)
+        r["cities"][IRKUTSK_ID]="Иркутск"
         r["countries"][cid]=r["countries"].pop(old_country)
         for p in r["pairs"]:
-            if p["origin_id"]==old_origin:p["origin_id"]=IRKUTSK_ID
+            if p["origin_id"]==old_origin:p.update(origin_id=IRKUTSK_ID,origin="Иркутск")
             if p["country_id"]==old_country:p["country_id"]=cid
         for item in o:
             q=item["calendar"]
