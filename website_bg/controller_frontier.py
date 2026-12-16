@@ -7,6 +7,8 @@ or availability freshness. The current controller provides Irkutsk only.
 """
 from collections import Counter, defaultdict, deque
 from datetime import date, datetime, timedelta, timezone
+import hashlib
+import json
 import re
 from zoneinfo import ZoneInfo
 from scripts.bg_origin_scope import IRKUTSK_ID
@@ -39,7 +41,67 @@ def fair(groups):
             cities.append(city)
     return result
 
-def make_plan(registry, replay, *, now):
+def history_priorities(history, replay):
+    """Incident-191 history is a rank hint only, tied to the verified prefix.
+
+    It is never a source of catalog tasks. A later verified controller replay
+    must contain the unchanged history before this function can use it.
+    """
+    if history is None:
+        return {}, set()
+    need(type(history) is dict
+         and history.get("schema") == "jamaica.website-bg.historical-recheck-intents.v1"
+         and history.get("classification") == "NON_EXECUTABLE_HISTORY_ONLY"
+         and history.get("origin_scope") == "IRKUTSK_CONTROLLER_ONLY"
+         and all(history.get(k) is False for k in
+                 ("executable", "dispatch_allowed", "publication_allowed", "bookable"))
+         and all(history.get(k) is True for k in
+                 ("requires_current_registry", "requires_fresh_catalog",
+                  "requires_operator_admission", "requires_current_visual_proof"))
+         and type(history.get("provider_requests")) is int
+         and history["provider_requests"] == 0, "HISTORY_SCOPE")
+    def digest(value):
+        raw = (json.dumps(value, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":"), allow_nan=False) + "\n").encode()
+        return hashlib.sha256(raw).hexdigest()
+    # This version of the history contract is specific to incident 191.
+    need(len(replay["rows"]) >= 191 and len(replay["chain"]) >= 48
+         and digest(replay["rows"][:191]) == history.get("rows_sha256")
+         and digest(replay["chain"][:48]) == history.get("history_chain_sha256"),
+         "HISTORY_PREFIX_CHANGED")
+    priorities = {"HISTORICAL_REFERENCE": 0,
+                  "INTERRUPTED_BATCH_NOT_ATTEMPTED": 1,
+                  "HISTORICAL_COVERAGE_GAP": 2,
+                  "HISTORICAL_NO_POSITIVE_RESPONSE": 4}
+    hints, quarantine = {}, set()
+    def identity(row):
+        cid, sid, day = row["country_id"], row["id_price"], row["depart_date"]
+        need(type(cid) is str and ID.fullmatch(cid) and type(sid) is str and ID.fullmatch(sid)
+             and type(day) is str and date.fromisoformat(day).isoformat() == day
+             and all(row.get(k) is False for k in
+                     ("executable", "dispatch_allowed", "publication_allowed", "bookable"))
+             and type(row.get("provider_requests")) is int and row["provider_requests"] == 0,
+             "HISTORY_ITEM")
+        return IRKUTSK_ID, cid, sid, day
+    rows, blocked = history["intents"], history["quarantine"]
+    need(type(rows) is list and len(rows) <= MAX_LISTS
+         and type(blocked) is list and len(blocked) == 1, "HISTORY_SIZE")
+    for row in rows:
+        key = identity(row)
+        reason = row["reason"]
+        need(key not in hints and reason in priorities, "HISTORY_DUPLICATE_OR_REASON")
+        hints[key] = priorities[reason], reason
+    for row in blocked:
+        key = identity(row)
+        need(key not in hints and row["reason"] == "INCIDENT_QUARANTINED_NO_AUTOMATIC_RETRY",
+             "HISTORY_QUARANTINE")
+        quarantine.add(key)
+    # Incident identity cannot be changed by an edited local history file.
+    need(quarantine == {(IRKUTSK_ID, "100410419078", "121110244039", "2027-01-11")},
+         "HISTORY_INCIDENT_IDENTITY")
+    return hints, quarantine
+
+def make_plan(registry, replay, *, now, historical_intents=None):
     need(isinstance(now, datetime) and now.tzinfo is not None, "CLOCK")
     now = now.astimezone(timezone.utc)
     health = registry_health(registry, now)
@@ -55,6 +117,8 @@ def make_plan(registry, replay, *, now):
          and isinstance(rows, list) and bool(rows) and gate[1] == rows[-1][1]
          and rows[-1][1] <= now.timestamp() and isinstance(chain, list)
          and 0 < len(chain) <= 1000, "REPLAY_NOT_QUIET")
+    hints, quarantine = history_priorities(historical_intents, replay)
+    matched, held = set(), 0
     sources = replay["country_sources"]
     seen = replay["active_country_seen"]
     need(isinstance(sources, dict) and len(sources) <= 400 and isinstance(seen, set)
@@ -120,15 +184,24 @@ def make_plan(registry, replay, *, now):
             valid = sorted(n for n in ns if n >= 3)
             if date.fromisoformat(day) <= today or not valid:
                 continue
+            identity = key[0], cid, sid, day
+            if identity in quarantine:
+                held += 1
+                continue
             prior = (cid, sid, day) in seen
             sampled += int(prior)
             tasks.append(dict(origin_id=key[0], origin=p["origin"], country_id=cid,
                               country=name, depart_date=day, id_price=sid,
                               advertised_nights=valid, catalog_observed_at_utc=t.isoformat(),
                               catalog_receipt_sha256=receipt, previously_sampled=prior))
+            if identity in hints:
+                matched.add(identity)
+                tasks[-1]["historical_priority_reason"] = hints[identity][1]
         if tasks:
             price_groups[key[0]].append((PRIORITY.get(name, 3), cid,
-                deque(sorted(tasks, key=lambda x: (x["depart_date"], x["id_price"])))))
+                deque(sorted(tasks, key=lambda x: (
+                    hints.get((x["origin_id"], x["country_id"], x["id_price"], x["depart_date"]), (3, ""))[0],
+                    x["depart_date"], x["id_price"])))))
     for key, p in pairs.items():
         if key not in fresh:
             reason = "STALE_CATALOG" if key in stale else "NO_VERIFIED_CATALOG"
@@ -137,7 +210,10 @@ def make_plan(registry, replay, *, now):
             discovery_groups[key[0]].append((PRIORITY.get(p["country"], 3), key[1],
                                              deque([task])))
     prices, discovery = fair(price_groups), fair(discovery_groups)
+    extra = {} if historical_intents is None else dict(
+        historical_intents_matched=len(matched), historical_intents_unmatched=len(hints)-len(matched),
+        historical_incident_tasks_held=held)
     return dict(status="PLANNED", registered_scopes=len(pairs), fresh_scopes=len(fresh),
                 stale_scopes=len(stale), sources_not_in_registry=missing_scope,
                 known_reservations=len(rows), previously_sampled_tasks=sampled,
-                price_tasks=prices, discovery_tasks=discovery, **flags)
+                price_tasks=prices, discovery_tasks=discovery, **flags, **extra)
