@@ -22,6 +22,7 @@ MAX_MEMBERSHIPS = 2000000
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 ID = re.compile(r"[0-9]{7,25}\Z")
 from website_bg.safety import INCIDENT_QUARANTINE
+from website_bg.duration_coverage import summarize
 
 def need(condition, reason):
     if not condition:
@@ -102,7 +103,56 @@ def history_priorities(history, replay):
          "HISTORY_INCIDENT_IDENTITY")
     return hints, quarantine
 
-def make_plan(registry, replay, *, now, historical_intents=None):
+def reference_priorities(chain, price_receipts, now):
+    """Latest measured route/duration reference from trusted Irkutsk replay only."""
+    if price_receipts is None:
+        return {}
+    latest = {}
+    for obs in summarize(chain, price_receipts, now=now)["observations"]:
+        cid, sid, day = (obs[k] for k in ("country_id", "id_price", "depart_date"))
+        need(type(cid) is str and ID.fullmatch(cid) and type(sid) is str and ID.fullmatch(sid)
+             and type(day) is str and date.fromisoformat(day).isoformat() == day, "REFERENCE_IDENTITY")
+        t = stamp(obs["observed_at_utc"])
+        for m in obs["durations"]:
+            if m["status"] not in ("REFERENCE_ROWS_OBSERVED", "NO_POSITIVE_REFERENCE_IN_RESPONSE"):
+                continue
+            key = IRKUTSK_ID, cid, sid, day, m["nights"]
+            value = t, m["historical_minimum_2adult_rub"]
+            prior = latest.get(key)
+            if prior is not None and prior[0] == t:
+                need(prior == value, "REFERENCE_TIME_CONFLICT")
+            if prior is None or prior[0] < t:
+                latest[key] = value
+    return latest
+
+
+def interleave_reference_tasks(tasks, hints, references):
+    """Alternate price rechecks with exploration; never emit historical prices."""
+    def identity(x):
+        return x["origin_id"], x["country_id"], x["id_price"], x["depart_date"]
+    def baseline(x):
+        return hints.get(identity(x), (3, ""))[0], x["depart_date"], x["id_price"]
+    positive, exploration = [], []
+    for task in tasks:
+        values = [references[(*identity(task), n)][1] for n in task["advertised_nights"]
+                  if (*identity(task), n) in references and references[(*identity(task), n)][1] is not None]
+        if values:
+            task["reference_priority_reason"] = "HISTORICAL_POSITIVE_PRICE_RECHECK_ONLY"
+            positive.append((min(values), task))
+        else:
+            exploration.append(task)
+    ranked = deque(t for _, t in sorted(positive, key=lambda item: (item[0], baseline(item[1]))))
+    other = deque(sorted(exploration, key=baseline))
+    result = deque()
+    while ranked or other:
+        if ranked:
+            result.append(ranked.popleft())
+        if other:
+            result.append(other.popleft())
+    return result
+
+
+def make_plan(registry, replay, *, now, historical_intents=None, price_receipts=None):
     need(isinstance(now, datetime) and now.tzinfo is not None, "CLOCK")
     now = now.astimezone(timezone.utc)
     health = registry_health(registry, now)
@@ -119,6 +169,7 @@ def make_plan(registry, replay, *, now, historical_intents=None):
          and rows[-1][1] <= now.timestamp() and isinstance(chain, list)
          and 0 < len(chain) <= 1000, "REPLAY_NOT_QUIET")
     hints, quarantine = history_priorities(historical_intents, replay)
+    references = reference_priorities(chain, price_receipts, now)
     matched, held = set(), 0
     sources = replay["country_sources"]
     seen = replay["active_country_seen"]
@@ -200,9 +251,7 @@ def make_plan(registry, replay, *, now, historical_intents=None):
                 tasks[-1]["historical_priority_reason"] = hints[identity][1]
         if tasks:
             price_groups[key[0]].append((PRIORITY.get(name, 3), cid,
-                deque(sorted(tasks, key=lambda x: (
-                    hints.get((x["origin_id"], x["country_id"], x["id_price"], x["depart_date"]), (3, ""))[0],
-                    x["depart_date"], x["id_price"])))))
+                interleave_reference_tasks(tasks, hints, references)))
     for key, p in pairs.items():
         if key not in fresh:
             reason = "STALE_CATALOG" if key in stale else "NO_VERIFIED_CATALOG"
@@ -212,6 +261,8 @@ def make_plan(registry, replay, *, now, historical_intents=None):
                                              deque([task])))
     prices, discovery = fair(price_groups), fair(discovery_groups)
     extra = dict(historical_incident_tasks_held=held)
+    if price_receipts is not None:
+        extra["reference_priority_tasks"] = sum("reference_priority_reason" in t for t in prices)
     if historical_intents is not None:
         extra.update(historical_intents_matched=len(matched),
                      historical_intents_unmatched=len(hints)-len(matched))

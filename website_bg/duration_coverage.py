@@ -95,7 +95,8 @@ def summarize(chain, receipt_bytes, *, now):
                       "METRICS_NOT_RECORDED" if rows is None else
                       "NO_POSITIVE_REFERENCE_IN_RESPONSE")
             durations.append(dict(nights=n, status=status,
-                                  reference_rows=metrics[n][0] if n in metrics else None))
+                                  reference_rows=metrics[n][0] if n in metrics else None,
+                                  historical_minimum_2adult_rub=metrics[n][1] if n in metrics else None))
         results.append(dict(country_id=route["country_id"], country=route["country"],
                             id_price=route["id_price"], depart_date=route["date"],
                             observed_at_utc=t.isoformat(), receipt_sha256=digest,

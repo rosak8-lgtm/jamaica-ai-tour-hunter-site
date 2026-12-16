@@ -200,4 +200,66 @@ class HistoricalFrontierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"HISTORY_INCIDENT_IDENTITY"):
             make_plan(r,v,now=NOW,historical_intents=h)
 
+class ReferenceFrontierTests(unittest.TestCase):
+    def receipt(self, replay, pid, day, amount, *, observed=NOW-timedelta(minutes=30), nights=7):
+        o = dict(route=dict(country_id=VN,country="Вьетнам",id_price=pid,date=day,
+                            advertised_nights=[nights]),
+                 observed_at_utc=observed.isoformat(),requested_nights=[nights],
+                 session_reuse_confirmed=True,session_hold=None,publication_allowed=False,
+                 verified_offers=0,price_result=dict(status="PRICE_LIST_DETAIL_READ",publishable=False,
+                 requires_current_badge_and_two_green_flights=True,pagination_may_be_incomplete=True,
+                 two_adult_price_rows=int(amount is not None),
+                 nights_in_actual_two_adult_reference_rows=[nights] if amount is not None else [],
+                 lowest_2adult_api_rub=amount,
+                 duration_price_metrics_v1=[dict(nights=nights,two_adult_price_rows=1,
+                      lowest_2adult_api_rub=amount,budget_hint_rows=0)] if amount is not None else []))
+        raw=json.dumps(o,ensure_ascii=False,sort_keys=True).encode()
+        replay["chain"].append(dict(receipt_sha256=[hashlib.sha256(raw).hexdigest()]))
+        return raw
+    def test_budget_independent_rank_and_exploration(self):
+        r,v=fixture()
+        a=self.receipt(v,"121110000001","2027-01-13",150000)
+        b=self.receipt(v,"121110000001","2028-01-13",100000)
+        p=make_plan(r,v,now=NOW,price_receipts=[a,b])
+        self.assertEqual([(x["id_price"],x["depart_date"]) for x in p["price_tasks"]],
+            [("121110000001","2028-01-13"),("121110000002","2027-01-13"),("121110000001","2027-01-13")])
+        self.assertEqual(p["reference_priority_tasks"],2)
+        self.assertFalse(p["publication_allowed"])
+        self.assertFalse(p["dispatch_allowed"])
+        self.assertEqual(p["provider_requests"],0)
+        self.assertNotIn("historical_minimum_2adult_rub",str(p))
+    def test_new_negative_supersedes_old_positive(self):
+        r,v=fixture()
+        a=self.receipt(v,"121110000001","2027-01-13",100000)
+        b=self.receipt(v,"121110000001","2027-01-13",None,observed=NOW-timedelta(minutes=10))
+        self.assertEqual(make_plan(r,v,now=NOW,price_receipts=[b,a])["reference_priority_tasks"],0)
+    def test_wrong_duration_and_unknown_route(self):
+        r,v=fixture()
+        a=self.receipt(v,"121110000001","2027-01-13",100000,nights=9)
+        b=self.receipt(v,"121110000099","2027-01-13",100000)
+        p=make_plan(r,v,now=NOW,price_receipts=[a,b])
+        self.assertEqual(p["reference_priority_tasks"],0)
+        self.assertEqual(len(p["price_tasks"]),3)
+    def test_tamper_rejected(self):
+        r,v=fixture()
+        a=self.receipt(v,"121110000001","2027-01-13",100000)
+        with self.assertRaisesRegex(ValueError,"RECEIPT_LINK"):
+            make_plan(r,v,now=NOW,price_receipts=[a+b" "])
+    def test_quarantine_and_stale_catalog(self):
+        r,v=fixture()
+        refs=v["country_sources"][VN]["record"]["result"]["refs"]
+        refs.append(dict(refs[0],id_price="121110244039",date="2027-01-11"))
+        a=self.receipt(v,"121110244039","2027-01-11",100000)
+        p=make_plan(r,v,now=NOW,price_receipts=[a])
+        self.assertEqual(p["reference_priority_tasks"],0)
+        self.assertEqual(p["historical_incident_tasks_held"],1)
+        v["country_sources"][VN]["record"]["observed_at_utc"]=(NOW-timedelta(days=2)).isoformat()
+        self.assertEqual(make_plan(r,v,now=NOW,price_receipts=[a])["price_tasks"],[])
+    def test_conflict_fails_closed(self):
+        r,v=fixture()
+        a=self.receipt(v,"121110000001","2027-01-13",100000)
+        b=self.receipt(v,"121110000001","2027-01-13",120000)
+        with self.assertRaisesRegex(ValueError,"REFERENCE_TIME_CONFLICT"):
+            make_plan(r,v,now=NOW,price_receipts=[a,b])
+
 if __name__=="__main__":unittest.main()
