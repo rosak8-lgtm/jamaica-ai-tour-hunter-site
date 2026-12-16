@@ -18,7 +18,7 @@ from scripts.bg_scoped_evidence import instant
 from scripts.bg_scoped_publisher_bridge import private_directory, private_json
 from scripts.catalog_property_identity import build_hotel_index
 from scripts.public_tour_eligibility import PUBLICATION_RULE, select_public_source_rows
-from website_bg.cache import current, LIMIT, FILENAME
+from website_bg.cache import current, LIMIT, FILENAME, snapshot_lock
 from website_bg.minute_local import offline_guard
 
 FIELDS=frozenset("id hotel_id hotel country origin resort room depart_date nights status price_reference_rub price_reference_party quote_verified availability_verified flight_verified bookable price_source price_observed_at_utc".split())
@@ -122,19 +122,30 @@ def save(root,bundle):
         if os.path.exists(tmp):os.unlink(tmp)
 
 def stage_snapshot(root,registry,directory,snapshot,*,clock=lambda:datetime.now(timezone.utc)):
-    """Stage the exact refreshed snapshot. Hold replaces any previous stage."""
-    now=clock()
-    try:
-        private_directory(registry.parent)
-        with directory.open("rb") as stream:raw=stream.read(24_000_001)
-        if len(raw)>24_000_000:raise ValueError("DIRECTORY_SIZE")
-        bundle=stage(snapshot,private_json(registry,4_000_000)[0],json.loads(raw),now=now)
-        if bundle["status"]=="CANDIDATE_READY" and clock()>=instant(bundle["valid_until_utc"]):
-            bundle=hold(clock(),"EVIDENCE_RESERVE_EXHAUSTED")
-    except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):
-        bundle=hold(now,"HOLD_STAGE_INPUT")
-    save(root,bundle)
-    return bundle
+    """Stage only the currently committed cache; never overwrite from a superseded tick."""
+    with snapshot_lock(root):
+        now=clock()
+        try:
+            latest=private_json(root/FILENAME,LIMIT)[0]
+        except (OSError,ValueError,TypeError,RecursionError):
+            bundle=hold(now,"HOLD_CACHE_UNAVAILABLE")
+            save(root,bundle)
+            return bundle
+        if latest!=snapshot:
+            # A concurrent refresh won. Leave its stage untouched; a stale
+            # caller must not replace either newer candidates or newer holds.
+            return hold(now,"HOLD_SNAPSHOT_SUPERSEDED")
+        try:
+            private_directory(registry.parent)
+            with directory.open("rb") as stream:raw=stream.read(24_000_001)
+            if len(raw)>24_000_000:raise ValueError("DIRECTORY_SIZE")
+            bundle=stage(latest,private_json(registry,4_000_000)[0],json.loads(raw),now=now)
+            if bundle["status"]=="CANDIDATE_READY" and clock()>=instant(bundle["valid_until_utc"]):
+                bundle=hold(clock(),"EVIDENCE_RESERVE_EXHAUSTED")
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):
+            bundle=hold(now,"HOLD_STAGE_INPUT")
+        save(root,bundle)
+        return bundle
 
 def main():
     import sys
@@ -148,14 +159,19 @@ def main():
     now=datetime.now(timezone.utc)
     try:
         private_directory(root);private_directory(registry.parent)
-        try:
-            with directory.open("rb") as f:raw=f.read(24_000_001)
-            if len(raw)>24_000_000:raise ValueError("DIRECTORY_SIZE")
-            obj=stage(private_json(root/FILENAME,LIMIT)[0],private_json(registry,4_000_000)[0],
-                      json.loads(raw),now=now)
-        except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):
-            obj=hold(now,"HOLD_STAGE_INPUT")
-        if a.stage_private:save(root,obj)
+        if a.stage_private:
+            # Missing cache is handled under the same lock by stage_snapshot.
+            try:snapshot=private_json(root/FILENAME,LIMIT)[0]
+            except (OSError,ValueError,TypeError,RecursionError):snapshot=None
+            obj=stage_snapshot(root,registry,directory,snapshot)
+        else:
+            try:
+                with directory.open("rb") as f:raw=f.read(24_000_001)
+                if len(raw)>24_000_000:raise ValueError("DIRECTORY_SIZE")
+                obj=stage(private_json(root/FILENAME,LIMIT)[0],private_json(registry,4_000_000)[0],
+                          json.loads(raw),now=now)
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):
+                obj=hold(now,"HOLD_STAGE_INPUT")
         print(json.dumps({k:v for k,v in obj.items() if k not in ("files","file_sha256")},ensure_ascii=False))
         return 0
     except (OSError,ValueError,TypeError,RuntimeError):

@@ -1,4 +1,6 @@
 import copy
+import fcntl
+import os
 import json
 import unittest
 from datetime import timedelta
@@ -86,6 +88,43 @@ class CatalogStageTests(unittest.TestCase):
         self.f.directory.unlink()
         bundle=stage_snapshot(root,self.f.f.registry_path,self.f.directory,self.snapshot,clock=lambda:self.now)
         self.assertEqual(bundle["status"],"HOLD_STAGE_INPUT")
+        self.assertEqual(json.loads((root/STAGE).read_bytes())["files"],{})
+
+    def test_superseded_snapshot_cannot_replace_newer_hold(self):
+        from website_bg.stage_catalog import stage_snapshot
+        root=self.f.root
+        later=self.now+timedelta(minutes=16)
+        newer=self.f.run_refresh(later)
+        args=(root,self.f.f.registry_path,self.f.directory)
+        result=stage_snapshot(*args,newer,clock=lambda:later)
+        self.assertEqual(result["candidate_rows"],0)
+        old=(root/STAGE).read_bytes()
+        result=stage_snapshot(*args,self.snapshot,clock=lambda:self.now)
+        self.assertEqual(result["status"],"HOLD_SNAPSHOT_SUPERSEDED")
+        self.assertEqual(result["candidate_rows"],0)
+        self.assertFalse(result["publication_allowed"])
+        self.assertEqual((root/STAGE).read_bytes(),old)
+
+    def test_staging_respects_refresh_lock(self):
+        from website_bg.stage_catalog import stage_snapshot
+        root=self.f.root
+        target=root/STAGE
+        fd=os.open(root/"refresh.lock",os.O_RDWR)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with self.assertRaises(BlockingIOError):
+                stage_snapshot(root,self.f.f.registry_path,self.f.directory,self.snapshot,clock=lambda:self.now)
+            self.assertFalse(target.exists())
+        finally:os.close(fd)
+
+    def test_missing_cache_clears_stage_under_lock(self):
+        from website_bg.stage_catalog import stage_snapshot
+        from website_bg.cache import FILENAME
+        root=self.f.root
+        save(root,self.build())
+        (root/FILENAME).unlink()
+        obj=stage_snapshot(root,self.f.f.registry_path,self.f.directory,self.snapshot,clock=lambda:self.now)
+        self.assertEqual(obj["status"],"HOLD_CACHE_UNAVAILABLE")
         self.assertEqual(json.loads((root/STAGE).read_bytes())["files"],{})
 
 if __name__=="__main__":unittest.main()
