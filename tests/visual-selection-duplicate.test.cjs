@@ -1,0 +1,27 @@
+// Standalone regression: node --test tests/visual-selection-duplicate.test.cjs
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const source=fs.readFileSync(process.env.JAMAICA_VISUAL_SOURCE||path.join(__dirname,'../scripts/visual-selection.js'),'utf8');
+const env={};vm.createContext(env);vm.runInContext(source,env);
+const {read,TTL}=env.JamaicaVisualSelection;
+const now=Date.UTC(2026,11,16,5);
+const id='p_'+'a'.repeat(24),other='p_'+'b'.repeat(24);
+const e=(id,age=0)=>({preview_id:id,observed_at_utc:new Date(now-age).toISOString(),route_best_price_seen:true,both_green_planes_seen:true});
+const feed=(...entries)=>({schema:'jamaica.visual-selection.v1',bookable:false,quote_verified:false,availability_verified:false,entries});
+const reject=(...entries)=>assert.equal(read(feed(...entries),now).size,0);
+test('fresh proof is accepted, never bookable',()=>{const p=read(feed(e(id)),now).get(id);assert.equal(p.bookable,false);assert.equal(p.quote_verified,false);});
+test('independent expired proof does not hide fresh proof',()=>{assert.equal(read(feed(e(id,TTL+1),e(other)),now).size,1);});
+test('expired first, fresh duplicate: reject entire feed',()=>reject(e(id,TTL+1),e(id),e(other)));
+test('fresh first, expired duplicate: reject entire feed',()=>reject(e(id),e(id,TTL+1),e(other)));
+test('two expired duplicates with unrelated fresh proof: reject',()=>reject(e(id,TTL+1),e(id,TTL+2),e(other)));
+test('two fresh duplicates: reject',()=>reject(e(id),e(id),e(other)));
+test('future-outside-tolerance first duplicate: reject',()=>reject(e(id,-30001),e(id),e(other)));
+test('TTL boundary remains unchanged',()=>{assert.equal(read(feed(e(id,TTL)),now).size,1);reject(e(id,TTL+1));});
+test('future tolerance boundary remains unchanged',()=>{assert.equal(read(feed(e(id,-30000)),now).size,1);reject(e(id,-30001));});
+test('invalid proof or missing green plane: reject',()=>reject(e(other),{...e(id),both_green_planes_seen:false}));
+test('missing best price: reject',()=>reject({...e(id),route_best_price_seen:false}));
+test('invalid timestamp: reject',()=>reject(e(other),{...e(id),observed_at_utc:'invalid'}));
+test('bookable source: reject',()=>assert.equal(read({...feed(e(id)),bookable:true},now).size,0));
