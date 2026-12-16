@@ -21,8 +21,7 @@ MAX_LISTS = 100000
 MAX_MEMBERSHIPS = 2000000
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 ID = re.compile(r"[0-9]{7,25}\Z")
-# Independent of optional ranking input. No automatic release of incident 191.
-INCIDENT_QUARANTINE = frozenset({(IRKUTSK_ID, "100410419078", "121110244039", "2027-01-11")})
+from website_bg.safety import INCIDENT_QUARANTINE
 
 def need(condition, reason):
     if not condition:

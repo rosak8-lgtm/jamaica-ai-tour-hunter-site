@@ -2,6 +2,7 @@ import copy
 import unittest
 from datetime import datetime,timezone,timedelta
 from website_bg.price_list_frontier import plan
+from scripts.bg_origin_scope import IRKUTSK_ID
 
 NOW=datetime(2026,12,15,9,tzinfo=timezone.utc)
 def fixture(cities=60):
@@ -54,6 +55,38 @@ class PriceListFrontierTests(unittest.TestCase):
         r,o=fixture(1);o=o[:2];o[0]["calendar"]["observed_at_utc"]=(NOW-timedelta(hours=3)).isoformat()
         o[1]["attempt"]["ok"]=False
         p=plan(r,o,now=NOW);self.assertEqual(p["stale_or_unlinked_scopes"],2);self.assertEqual(p["list_tasks"],0)
+    def test_exact_incident_held_across_calendar_source(self):
+        r,o=fixture(2)
+        # Both cities have the same list/date. Only exact Irkutsk incident is held.
+        old_origin=o[0]["calendar"]["origin_id"]
+        old_country=o[0]["calendar"]["country_id"]
+        cid="100410419078"
+        r["cities"][IRKUTSK_ID]=r["cities"].pop(old_origin)
+        r["countries"][cid]=r["countries"].pop(old_country)
+        for p in r["pairs"]:
+            if p["origin_id"]==old_origin:p["origin_id"]=IRKUTSK_ID
+            if p["country_id"]==old_country:p["country_id"]=cid
+        for item in o:
+            q=item["calendar"]
+            if q["origin_id"]==old_origin:q["origin_id"]=IRKUTSK_ID
+            if q["country_id"]==old_country:
+                q["country_id"]=cid
+                q["dates"][1]["date"]="2027-01-11"
+                q["lists"][2].update(date="2027-01-11",id_price="121110244039")
+                q["lists"][0]["id_price"]="121110244039"
+                q["lists"].append(dict(date="2027-01-11",id_price="121110244040",nights=[7,10,14]))
+                q["accepted_lists"]+=1
+        p=plan(r,o,now=NOW)
+        keys={(x["origin_id"],x["country_id"],x["id_price"],x["depart_date"]) for x in p["tasks"]}
+        self.assertEqual(p["historical_incident_tasks_held"],1)
+        self.assertNotIn((IRKUTSK_ID,cid,"121110244039","2027-01-11"),keys)
+        self.assertIn(("10000001",cid,"121110244039","2027-01-11"),keys)
+        self.assertIn((IRKUTSK_ID,cid,"121110244039","2026-12-20"),keys)
+        self.assertIn((IRKUTSK_ID,cid,"121110244040","2027-01-11"),keys)
+        self.assertEqual(p["list_tasks"],25)
+        self.assertFalse(p["dispatch_allowed"])
+        self.assertFalse(p["publication_allowed"])
+        self.assertEqual(p["provider_requests"],0)
     def test_registry_expiry(self):
         r,o=fixture(1);r["observed_at_utc"]=(NOW-timedelta(days=2)).isoformat()
         with self.assertRaisesRegex(ValueError,"REGISTRY_NOT_CURRENT"):plan(r,o,now=NOW)
