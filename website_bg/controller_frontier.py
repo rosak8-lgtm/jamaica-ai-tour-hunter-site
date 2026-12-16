@@ -21,6 +21,8 @@ MAX_LISTS = 100000
 MAX_MEMBERSHIPS = 2000000
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 ID = re.compile(r"[0-9]{7,25}\Z")
+# Independent of optional ranking input. No automatic release of incident 191.
+INCIDENT_QUARANTINE = frozenset({(IRKUTSK_ID, "100410419078", "121110244039", "2027-01-11")})
 
 def need(condition, reason):
     if not condition:
@@ -48,7 +50,7 @@ def history_priorities(history, replay):
     must contain the unchanged history before this function can use it.
     """
     if history is None:
-        return {}, set()
+        return {}, INCIDENT_QUARANTINE
     need(type(history) is dict
          and history.get("schema") == "jamaica.website-bg.historical-recheck-intents.v1"
          and history.get("classification") == "NON_EXECUTABLE_HISTORY_ONLY"
@@ -97,7 +99,7 @@ def history_priorities(history, replay):
              "HISTORY_QUARANTINE")
         quarantine.add(key)
     # Incident identity cannot be changed by an edited local history file.
-    need(quarantine == {(IRKUTSK_ID, "100410419078", "121110244039", "2027-01-11")},
+    need(quarantine == INCIDENT_QUARANTINE,
          "HISTORY_INCIDENT_IDENTITY")
     return hints, quarantine
 
@@ -210,9 +212,10 @@ def make_plan(registry, replay, *, now, historical_intents=None):
             discovery_groups[key[0]].append((PRIORITY.get(p["country"], 3), key[1],
                                              deque([task])))
     prices, discovery = fair(price_groups), fair(discovery_groups)
-    extra = {} if historical_intents is None else dict(
-        historical_intents_matched=len(matched), historical_intents_unmatched=len(hints)-len(matched),
-        historical_incident_tasks_held=held)
+    extra = dict(historical_incident_tasks_held=held)
+    if historical_intents is not None:
+        extra.update(historical_intents_matched=len(matched),
+                     historical_intents_unmatched=len(hints)-len(matched))
     return dict(status="PLANNED", registered_scopes=len(pairs), fresh_scopes=len(fresh),
                 stale_scopes=len(stale), sources_not_in_registry=missing_scope,
                 known_reservations=len(rows), previously_sampled_tasks=sampled,
