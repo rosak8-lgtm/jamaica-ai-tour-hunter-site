@@ -95,6 +95,33 @@ def main():
                 print("JAMAICA_BROWSER_SMOKE_HOLD=CHROMIUM_NOT_AVAILABLE")
                 return 2
             try:
+                # Failed initial root load must not look like permanent loading,
+                # expose stale offers or leave the customer without contact.
+                recovery=browser.new_page(viewport={"width":1365,"height":900})
+                try:
+                    recovery.route("**/departure-geo-config.json",lambda route:route.fulfill(
+                        status=200,content_type="application/json",
+                        body='{"schema":"jamaica.departure-geo-config.v1","enabled":false,"endpoint":""}'))
+                    recovery.route("**/application-reference.json",lambda route:route.abort())
+                    recovery.route("**/tour-visual-evidence.json",lambda route:route.fulfill(
+                        status=200,content_type="application/json",body=json.dumps(empty_proofs)))
+                    recovery.route("**/tour-previews.json",lambda route:route.fulfill(status=503,body="fixture"))
+                    recovery.goto(base,wait_until="domcontentloaded")
+                    recovery.wait_for_function(
+                        "()=>document.querySelector('#searchProgress strong')?.textContent==='Не удалось загрузить каталог туров'",
+                        timeout=18000)
+                    ensure(recovery.locator("#previewCards article.offerCard").count()==0,
+                           "ROOT_LOAD_FAILURE_DISPLAYED_UNVERIFIED_TOURS")
+                    ensure(recovery.locator('#searchRecoveryActions a[href="tel:+79025695094"]').is_visible()
+                           and recovery.locator('#searchRecoveryActions a[href="mailto:jamaica.ta@mail.ru"]').is_visible(),
+                           "ROOT_LOAD_FAILURE_MANAGER_CONTACT_MISSING")
+                    ensure(recovery.get_by_role("button",name="Повторить загрузку каталога",exact=True).is_visible(),
+                           "ROOT_LOAD_FAILURE_RETRY_MISSING")
+                    ensure("Это не означает, что туров нет" in recovery.locator("#searchProgress").inner_text(),
+                           "ROOT_LOAD_FAILURE_MISREPRESENTED_AS_NO_AVAILABILITY")
+                    print("ROOT_LOAD_FAILURE_CUSTOMER_RECOVERY_PASS")
+                finally:
+                    recovery.close()
                 page=browser.new_page(viewport={"width":1365,"height":900})
                 page.route("**/departure-geo-config.json",lambda route:route.fulfill(status=200,content_type="application/json",body='{"schema":"jamaica.departure-geo-config.v1","enabled":false,"endpoint":""}'))
                 # Keep image-load tests deterministic: external photos stay on their
