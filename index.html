@@ -739,7 +739,7 @@ filtersMedia.addEventListener("change",event=>{
 const paramsHotel=new URLSearchParams(location.search);
 if(paramsHotel.has("hotel"))$("advancedFilters").open=true;
 
-let previewsLoaded=false, previewPriceFresh=false, previewPriceListed=false, previewPriceAsOf="";
+let previewsLoaded=false, previewRootFailed=false, previewPriceFresh=false, previewPriceListed=false, previewPriceAsOf="";
 let previewTruncated=false,previewCandidateTotal=0;
 let previewLoadSerial=0,previewFullLoaded=true;
 let catalogRefreshInFlight=false;
@@ -1749,21 +1749,7 @@ function renderTourPreviewsBody(reset){
      try{await navigator.clipboard.writeText(brief);briefButton.textContent="Параметры скопированы";}
      catch{area.focus();area.select();briefButton.textContent="Скопируйте выделенный текст";}
    });actions.append(briefButton);
-   const contact=el("div","agencySearchContact");
-   contact.style.marginTop="12px";
-   contact.append(el("strong","","Не нашли подходящий тур? Менеджер проверит другие варианты."));
-   const phone=el("a","btn btnWhite","Позвонить в JAMAICA");phone.href="tel:+79025695094";
-   const mail=el("a","btn btnWhite","Подготовить письмо менеджеру");mail.href="mailto:jamaica.ta@mail.ru";
-   const managerAddress=mail.getAttribute("href");
-   mail.addEventListener("click",()=>{
-     const draft=window.JamaicaSearchRecovery.managerDraft(filters(),sidebarResort.value.trim(),{
-       origins:[...$("departure").options].map(o=>o.value),
-       countries:countries.map(c=>c.n),
-       today:new Date().toISOString().slice(0,10),travelers:Travelers});
-     mail.href=managerAddress+(draft||"");
-   });
-   contact.append(phone,mail,el("p","micro","Письмо откроется в вашем почтовом приложении с параметрами поиска, если они корректны. Проверьте текст перед отправкой. Сайт ничего не отправляет автоматически. Это не бронь. Не отправляйте паспорт или данные карты."));
-   actions.append(contact);
+   actions.append(agencySearchContact());
    $("searchProgress").querySelector("p").after(actions);
    // Keep the exact search count truthful. Separately show real alternatives,
    // even if several filters or the selected departure city exclude every row.
@@ -1799,7 +1785,47 @@ function renderTourPreviewsBody(reset){
      }
      section.append(cards);actions.after(section);
    }
+ }else if(!previewsLoaded){
+   const progress=$("searchProgress");
+   progress.querySelector("strong").textContent=previewRootFailed?
+     "Не удалось загрузить каталог туров":"Загружаем предложения";
+   progress.querySelector("p").textContent=previewRootFailed?
+     "Свежие варианты сейчас не удалось проверить. Это не означает, что туров нет. Параметры поиска сохранены в форме.":
+     "Проверяем актуальные предложения. Подождите завершения загрузки.";
+   if(previewRootFailed){
+     const actions=el("div","searchRecoveryActions");
+     actions.id="searchRecoveryActions";
+     actions.style.cssText="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px";
+     const retry=el("button","btn btnWhite","Повторить загрузку каталога");
+     retry.type="button";
+     retry.addEventListener("click",()=>{
+       if(catalogRefreshInFlight||searchRefreshTimer!==null||Date.now()-lastCatalogRefreshAt<5000){
+         retry.textContent="Повторите через несколько секунд";return;
+       }
+       requestFreshSearchCatalog(true);
+       retry.textContent="Проверяем каталог…";
+     });
+     actions.append(retry,agencySearchContact());
+     progress.querySelector("p").after(actions);
+   }
  }
+}
+function agencySearchContact(){
+   const contact=el("div","agencySearchContact");
+   contact.style.marginTop="12px";
+   contact.append(el("strong","","Не нашли подходящий тур? Менеджер проверит другие варианты."));
+   const phone=el("a","btn btnWhite","Позвонить в JAMAICA");phone.href="tel:+79025695094";
+   const mail=el("a","btn btnWhite","Подготовить письмо менеджеру");mail.href="mailto:jamaica.ta@mail.ru";
+   const managerAddress=mail.getAttribute("href");
+   mail.addEventListener("click",()=>{
+     const draft=window.JamaicaSearchRecovery.managerDraft(filters(),sidebarResort.value.trim(),{
+       origins:[...$("departure").options].map(o=>o.value),
+       countries:countries.map(c=>c.n),
+       today:new Date().toISOString().slice(0,10),travelers:Travelers});
+     mail.href=managerAddress+(draft||"");
+   });
+   contact.append(phone,mail,el("p","micro","Письмо откроется в вашем почтовом приложении с параметрами поиска, если они корректны. Проверьте текст перед отправкой. Сайт ничего не отправляет автоматически. Это не бронь. Не отправляйте паспорт или данные карты."));
+   return contact;
 }
 window.jamaicaUpdatePreviews=()=>renderTourPreviews(true);
 $("otherCountries").addEventListener("click",()=>{
@@ -1898,6 +1924,7 @@ async function loadTourPreviews(proofReady=Promise.resolve()){
     (x.price_reference_rub==null||
      (Number.isSafeInteger(x.price_reference_rub)&&x.price_reference_rub>0&&
       x.price_reference_party==="TWO_ADULTS")));
+  previewRootFailed=false;
   previewsLoaded=true;sourceFilterOptions();renderTourPreviews(true);
   if(!visualProofs.size)return; // Do not fetch thousands of unverified source rows.
   if(!previewFullLoaded){
@@ -1950,6 +1977,7 @@ async function loadTourPreviews(proofReady=Promise.resolve()){
   if(serial!==previewLoadSerial)return;
   await proofReady;
   if(serial!==previewLoadSerial)return;
+  previewRootFailed=true;
   $("previewUpdatedAt").textContent="Не удалось проверить обновление каталога. Последняя загруженная копия может быть устаревшей.";
   sourceFilterOptions();renderTourPreviews(true);
  }
