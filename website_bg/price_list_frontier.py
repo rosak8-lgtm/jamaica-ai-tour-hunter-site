@@ -16,6 +16,7 @@ from scripts.bg_origin_scope import IRKUTSK_ID
 from scripts.bg_scoped_publisher_bridge import private_directory, private_json
 from website_bg.plan import PRIORITY, timestamp
 from website_bg.minute_local import offline_guard
+from website_bg.safety import INCIDENT_QUARANTINE
 
 MAX_LISTS=100000
 MAX_CALENDARS=10000
@@ -38,7 +39,7 @@ def plan(registry,observations,*,now):
     if health["status"]!="CURRENT":raise ValueError("REGISTRY_NOT_CURRENT")
     if not isinstance(observations,list) or len(observations)>MAX_CALENDARS:raise ValueError("OBSERVATIONS")
     scope={(p["origin_id"],p["country_id"]):p for p in registry["pairs"]}
-    groups=defaultdict(list);seen=set();stale=0;membership=0;slot_count=0;raw_count=0;raw_memberships=0
+    groups=defaultdict(list);seen=set();stale=0;membership=0;slot_count=0;raw_count=0;raw_memberships=0;held=0
     for item in observations:
         c,a=item["calendar"],item["attempt"]
         key=(c["origin_id"],c["country_id"])
@@ -69,6 +70,8 @@ def plan(registry,observations,*,now):
             if days(d)<now.date():continue
             valid=sorted(n for n in ns if n>=3)
             if not valid:continue
+            if (*key,sid,d) in INCIDENT_QUARANTINE:
+                held+=1;continue
             p=scope[key]
             tasks.append({"origin_id":key[0],"origin":p["origin"],"country_id":key[1],"country":p["country"],
                           "depart_date":d,"id_price":sid,"advertised_nights":valid,
@@ -91,6 +94,7 @@ def plan(registry,observations,*,now):
             "observed_scopes":len(seen),"unknown_scopes":len(scope)-len(seen),"stale_or_unlinked_scopes":stale,
             "list_tasks":len(tasks),"list_duration_memberships":membership,"distinct_date_night_slots":slot_count,
             "potential_grouped_units_saved":membership-len(tasks),"tasks":tasks,
+            "historical_incident_tasks_held":held,
             "provider_requests":0,"dispatch_allowed":False,"publication_allowed":False,"bookable":False}
 
 def inspect_existing(home,now):
