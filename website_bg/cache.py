@@ -4,6 +4,7 @@ One atomic envelope binds rows and proofs. Expiry is never renewed on read.
 Only the website-owned directory may be written by the CLI.
 """
 import argparse
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -59,7 +60,9 @@ def current(obj,now):
     if not kept:result["status"]="NO_FRESH_EVIDENCE"
     return result
 
-def refresh(root,export_dir,registry_path,directory_path,*,clock=lambda:datetime.now(timezone.utc)):
+@contextmanager
+def snapshot_lock(root):
+    """Serialize website cache replacement and staging against one inode."""
     root=Path(root)
     private_directory(root)
     if root.resolve()!=root.absolute() or root.name!="jamaica-website-engine":raise ValueError("WEBSITE_CACHE_PATH")
@@ -68,6 +71,12 @@ def refresh(root,export_dir,registry_path,directory_path,*,clock=lambda:datetime
         st=os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.geteuid() or st.st_mode&0o077 or st.st_nlink!=1:raise ValueError("CACHE_LOCK")
         fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        yield
+    finally:os.close(fd)
+
+def refresh(root,export_dir,registry_path,directory_path,*,clock=lambda:datetime.now(timezone.utc)):
+    root=Path(root)
+    with snapshot_lock(root):
         now=clock()
         try:
             with Path(directory_path).open("rb") as stream:raw=stream.read(24_000_001)
@@ -95,7 +104,6 @@ def refresh(root,export_dir,registry_path,directory_path,*,clock=lambda:datetime
         finally:
             if os.path.exists(tmp):os.unlink(tmp)
         return obj
-    finally:os.close(fd)
 
 def main():
     p=argparse.ArgumentParser()
