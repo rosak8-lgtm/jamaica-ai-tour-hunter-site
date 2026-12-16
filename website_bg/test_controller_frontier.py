@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import json
 import unittest
 from datetime import datetime, timedelta, timezone
 from scripts.bg_origin_scope import IRKUTSK_ID
@@ -98,5 +100,86 @@ class ControllerFrontierTests(unittest.TestCase):
         self.assertEqual(p["sources_not_in_registry"],1)
         self.assertEqual(p["price_tasks"],[])
         self.assertEqual(len(p["discovery_tasks"]),8)
+
+def incident_fixture():
+    registry, replay = fixture()
+    epoch = replay["rows"][-1][1]
+    replay["rows"] = [(i, epoch, "V148", "price", "OK") for i in range(1,192)]
+    replay["rows"][-1] = (191, epoch, "V148", "price", "UNCERTAIN")
+    replay["chain"] += [{} for _ in range(47)]
+    def digest(x):
+        return hashlib.sha256((json.dumps(x,ensure_ascii=False,sort_keys=True,
+                               separators=(",",":"),allow_nan=False)+"\n").encode()).hexdigest()
+    flags = dict(executable=False,dispatch_allowed=False,publication_allowed=False,
+                 bookable=False,provider_requests=0)
+    def intent(pid, day, reason):
+        return dict(country_id=VN,id_price=pid,depart_date=day,reason=reason,**flags)
+    history = dict(schema="jamaica.website-bg.historical-recheck-intents.v1",
+                   classification="NON_EXECUTABLE_HISTORY_ONLY",
+                   origin_scope="IRKUTSK_CONTROLLER_ONLY",
+                   rows_sha256=digest(replay["rows"]),history_chain_sha256=digest(replay["chain"]),
+                   requires_current_registry=True,requires_fresh_catalog=True,
+                   requires_operator_admission=True,requires_current_visual_proof=True,
+                   intents=[intent("121110000001","2028-01-13","HISTORICAL_REFERENCE"),
+                            intent("121110000099","2027-01-01","HISTORICAL_REFERENCE")],
+                   quarantine=[intent("121110244039","2027-01-11","INCIDENT_QUARANTINED_NO_AUTOMATIC_RETRY")],
+                   **flags)
+    # Simulate a subsequent independently verified, quiet controller replay.
+    # These rows are fixtures, not a real recovery of incident 191.
+    replay["rows"].append((192,epoch,"V148","files","OK"))
+    replay["chain"].append({})
+    return registry,replay,history
+
+class HistoricalFrontierTests(unittest.TestCase):
+    def test_history_ranks_only_fresh_exact_matches(self):
+        r,v,h=incident_fixture()
+        p=make_plan(r,v,now=NOW,historical_intents=h)
+        self.assertEqual(p["historical_intents_matched"],1)
+        self.assertEqual(p["historical_intents_unmatched"],1)
+        self.assertEqual(len(p["price_tasks"]),3)
+        self.assertEqual(p["price_tasks"][0]["depart_date"],"2028-01-13")
+        self.assertEqual(p["price_tasks"][0]["advertised_nights"],[3,7,14])
+        self.assertEqual(p["price_tasks"][0]["historical_priority_reason"],"HISTORICAL_REFERENCE")
+        self.assertFalse(p["dispatch_allowed"])
+        self.assertFalse(p["publication_allowed"])
+        self.assertEqual(p["provider_requests"],0)
+        self.assertEqual(p["discovery_tasks"],make_plan(r,v,now=NOW)["discovery_tasks"])
+
+    def test_quarantine_exact_incident(self):
+        r,v,h=incident_fixture()
+        refs=v["country_sources"][VN]["record"]["result"]["refs"]
+        refs.append(dict(refs[0],date="2027-01-11",id_price="121110244039"))
+        p=make_plan(r,v,now=NOW,historical_intents=h)
+        self.assertEqual(p["historical_incident_tasks_held"],1)
+        self.assertFalse(any(x["id_price"]=="121110244039" for x in p["price_tasks"]))
+
+    def test_prefix_changes_fail_closed(self):
+        r,v,h=incident_fixture()
+        v["rows"][190]=(191,v["rows"][190][1],"V148","price","OK")
+        with self.assertRaisesRegex(ValueError,"HISTORY_PREFIX_CHANGED"):
+            make_plan(r,v,now=NOW,historical_intents=h)
+
+    def test_no_permission_from_history(self):
+        r,v,h=incident_fixture()
+        v["gate"]=(*v["gate"][:2],None,"UNCERTAIN")
+        with self.assertRaisesRegex(ValueError,"REPLAY_NOT_QUIET"):
+            make_plan(r,v,now=NOW,historical_intents=h)
+        r["observed_at_utc"]=(NOW-timedelta(days=2)).isoformat()
+        p=make_plan(r,v,now=NOW,historical_intents=h)
+        self.assertEqual(p["price_tasks"],[])
+        self.assertEqual(p["discovery_tasks"],[])
+
+    def test_stale_catalog_cannot_be_restored_by_history(self):
+        r,v,h=incident_fixture()
+        v["country_sources"][VN]["record"]["observed_at_utc"]=(NOW-timedelta(days=2)).isoformat()
+        p=make_plan(r,v,now=NOW,historical_intents=h)
+        self.assertEqual(p["price_tasks"],[])
+        self.assertEqual(p["historical_intents_matched"],0)
+
+    def test_quarantine_cannot_be_moved(self):
+        r,v,h=incident_fixture()
+        h["quarantine"][0]["depart_date"]="2027-01-12"
+        with self.assertRaisesRegex(ValueError,"HISTORY_INCIDENT_IDENTITY"):
+            make_plan(r,v,now=NOW,historical_intents=h)
 
 if __name__=="__main__":unittest.main()
