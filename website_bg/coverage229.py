@@ -18,11 +18,11 @@ need = bridge.need
 def prepare(plan, now):
     partial = plan.get("partial_77") is True
     if "reader_version" in plan:
-        need(plan["reader_version"] == 230 and plan["historical_partial_77"] is True
+        need(plan["reader_version"] == 231 and plan["historical_partial_77"] is True
              and not partial and plan["completed_prices_77"] == 2 and plan["missing_prices_77"] == 1
              and plan["held_route_count"] == 3 and plan["verified_history_batches"] >= 78
              and plan["rows_after_292"] == plan["ledger_rows"] - 292 >= 0
-             and (plan["rows_after_292"] != 0 or plan["rows_sha256"] == ROWS), "READER_230_PROOF")
+             and (plan["rows_after_292"] != 0 or plan["rows_sha256"] == ROWS), "READER_231_PROOF")
     if partial:
         need(plan["schema"] == "jamaica.website-bg.coverage-only.v228"
              and plan["classification"] == "PRIVATE_COVERAGE_ONLY"
@@ -110,21 +110,35 @@ def refresh(root, worker=subprocess.run, *, history230=False):
                 need(proc.returncode == 0, "WORKER_EXIT")
                 obj = validate_cache(obj, service.utcnow())
                 if history230:
-                    need(obj.get("reader_version") == 230, "WRONG_READER")
+                    need(obj.get("reader_version") == 231, "WRONG_READER")
         except Exception:
             obj = service.hold("INVALID_WORKER_OUTPUT", service.utcnow())
     service._write(root, obj)
     return bridge.summary(obj)
 
 
-def main(*, history230=False):
-    root = Path.home()/".local/state"/("jamaica-website-queue-230" if history230 else "jamaica-website-queue-229")
-    if sys.argv[1:] == ["--current"]:
+def current_summary(root, *, history230):
+    try:
         service.private_dir(root)
         obj = json.loads(bridge.read(root/"frontier.json", service.MAX_BYTES))
+        if obj.get("status") == "HOLD_LOCAL_FRONTIER":
+            reason = obj.get("reason")
+            need(type(reason) is str and re.fullmatch("[A-Za-z0-9_]{1,80}",reason), "INVALID_REASON")
+            return bridge.summary(service.hold(reason, service.utcnow()))
         if history230:
-            need(obj.get("reader_version") == 230, "WRONG_READER")
-        out = bridge.summary(validate_cache(obj, service.utcnow()))
+            need(obj.get("reader_version") == 231, "WRONG_READER")
+        return bridge.summary(validate_cache(obj, service.utcnow()))
+    except Exception as exc:
+        reason = str(exc)
+        if not re.fullmatch("[A-Z][A-Z0-9_]{1,80}",reason):
+            reason = "QUEUE_UNAVAILABLE"
+        return bridge.summary(service.hold(reason, service.utcnow()))
+
+
+def main(*, history230=False):
+    root = Path.home()/".local/state"/("jamaica-website-queue-231" if history230 else "jamaica-website-queue-229")
+    if sys.argv[1:] == ["--current"]:
+        out = current_summary(root, history230=history230)
     else:
         need(not sys.argv[1:], "ARGUMENTS")
         out = refresh(root, history230=history230)

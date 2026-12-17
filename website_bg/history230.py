@@ -7,7 +7,7 @@ from website_bg import oracle_frontier as b, partial228
 
 PINS = {
     "continue_batch.py": "011ec69f9a181e36fee98dc7ecd4ec300f0e2611ba3944c9aa8f3f3df2d6cbc2",
-    "dispatcher.py": "4d97dcf9f9d183e101597735847c4c3455655e1dfa56d6256c7dea7fdf98ee38",
+    "dispatcher.py": "b1ce7c08cff5f2f62916303c1f34babb3b333c9f53028d5ee52f042ea2c37e50",
     "source-manifest.json": "429dd49afa72081b218e05a27857cf86f24d9cab83e4c2606794238e147d169b",
 }
 MISSING = ("100410000051", "121110256642", "2027-03-14")
@@ -82,6 +82,6 @@ def run(home, package):
         partial228.exclude(plan, blocked)
         plan.update(historical_partial_77=True, completed_prices_77=2, missing_prices_77=1,
                     held_route_count=3, rows_after_292=len(replay["rows"])-292,
-                    verified_history_batches=len(replay["chain"]), reader_version=230)
+                    verified_history_batches=len(replay["chain"]), reader_version=231)
     b.verify_sources(old, package)
     return plan

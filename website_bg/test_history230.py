@@ -63,7 +63,7 @@ class History(unittest.TestCase):
     def test_cache(self):
         p=dict(schema=q.service.SCHEMA, status="PLANNED", **q.bridge.SAFE,
                generated_at_utc=self.now.isoformat(), valid_until_utc=(self.now+q.service.TTL).isoformat(),
-               rows_sha256=q.ROWS, ledger_rows=292, reader_version=230, replay_chain_sha256="a"*64,
+               rows_sha256=q.ROWS, ledger_rows=292, reader_version=231, replay_chain_sha256="a"*64,
                historical_partial_77=True, completed_prices_77=2, missing_prices_77=1,
                held_route_count=3, verified_history_batches=78, rows_after_292=0,
                price_tasks=[],discovery_tasks=[],fresh_scopes=0,registered_scopes=0)
