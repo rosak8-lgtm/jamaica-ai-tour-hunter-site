@@ -118,7 +118,9 @@ def reference_priorities(chain, price_receipts, now):
             if m["status"] not in ("REFERENCE_ROWS_OBSERVED", "NO_POSITIVE_REFERENCE_IN_RESPONSE"):
                 continue
             key = IRKUTSK_ID, cid, sid, day, m["nights"]
-            value = t, m["historical_minimum_2adult_rub"]
+            value = (t, m["historical_minimum_2adult_rub"],
+                     m["historical_budget_reference_rows"],
+                     obs["pagination_may_be_incomplete"])
             prior = latest.get(key)
             if prior is not None and prior[0] == t:
                 need(prior == value, "REFERENCE_TIME_CONFLICT")
@@ -128,32 +130,55 @@ def reference_priorities(chain, price_receipts, now):
 
 
 def interleave_reference_tasks(tasks, hints, references, special=frozenset()):
-    """Alternate price rechecks with exploration; never emit historical prices."""
+    """Interleave evidence, exploration, and sampled over-budget routes.
+
+    All lanes are private, non-executable intent ordering, not live offers.
+    A negative sample never excludes a task or proves exhaustion.
+    """
     def identity(x):
         return x["origin_id"], x["country_id"], x["id_price"], x["depart_date"]
     def baseline(x):
         return hints.get(identity(x), (3, ""))[0], x["depart_date"], x["id_price"]
-    positive, exploration = [], []
+    positive, exploration, sampled = [], [], []
     for task in tasks:
-        values = [references[(*identity(task), n)][1] for n in task["advertised_nights"]
-                  if (*identity(task), n) in references and references[(*identity(task), n)][1] is not None]
+        observations = [references.get((*identity(task), n)) for n in task["advertised_nights"]]
+        values = [r[1] for r in observations if r is not None and r[1] is not None]
+        known_budget = [r for r in observations if r is not None and r[2] is not None]
+        budget_hits = [r[1] for r in known_budget if r[2] > 0]
         has_special = any((*identity(task), n) in special for n in task["advertised_nights"])
         if has_special:
             task["special_priority_reason"] = "MINPRICE_EXACT_REFERENCE_ONLY"
         if values:
             task["reference_priority_reason"] = "HISTORICAL_POSITIVE_PRICE_RECHECK_ONLY"
-        if has_special or values:
-            positive.append(((not has_special, min(values, default=float("inf"))), task))
+        fully_sampled = (len(known_budget) == len(observations) and
+                         all(not r[3] for r in known_budget))
+        if budget_hits:
+            task["commercial_priority_reason"] = "HISTORICAL_BUDGET_REFERENCE_RECHECK_ONLY"
+        elif known_budget:
+            task["commercial_priority_reason"] = (
+                "SAMPLED_NO_BUDGET_REFERENCE_ONLY" if fully_sampled
+                else "INCOMPLETE_BUDGET_EVIDENCE_EXPLORE")
+        if budget_hits:
+            positive.append(((0, min(budget_hits)), task))
+        elif has_special:
+            # The current exact minprice hint is still a rank signal only.
+            positive.append(((1, min(values, default=float("inf"))), task))
+        elif known_budget:
+            (sampled if fully_sampled else exploration).append(task)
+        elif values:
+            # Preserve legacy priority when budget evidence was not recorded;
+            # never treat a legacy price as a budget hit.
+            positive.append(((2, min(values)), task))
         else:
             exploration.append(task)
     ranked = deque(t for _, t in sorted(positive, key=lambda item: (item[0], baseline(item[1]))))
     other = deque(sorted(exploration, key=baseline))
+    measured = deque(sorted(sampled, key=baseline))
     result = deque()
-    while ranked or other:
-        if ranked:
-            result.append(ranked.popleft())
-        if other:
-            result.append(other.popleft())
+    while ranked or other or measured:
+        for lane in (ranked, other, measured):
+            if lane:
+                result.append(lane.popleft())
     return result
 
 
@@ -281,6 +306,9 @@ def make_plan(registry, replay, *, now, historical_intents=None, price_receipts=
                      minprice_priority_tasks=sum("special_priority_reason" in t for t in prices))
     if price_receipts is not None:
         extra["reference_priority_tasks"] = sum("reference_priority_reason" in t for t in prices)
+        extra["commercial_reference_counts"] = dict(Counter(
+            t.get("commercial_priority_reason", "NO_COMPARABLE_BUDGET_EVIDENCE")
+            for t in prices))
     if historical_intents is not None:
         extra.update(historical_intents_matched=len(matched),
                      historical_intents_unmatched=len(hints)-len(matched))

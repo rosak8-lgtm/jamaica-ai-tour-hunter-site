@@ -168,3 +168,43 @@ checks. No verified tour count is implied.
 Rollback: disable/stop only jamaica-website-frontier.timer and its service;
 remove its unit files and reviewed release. Preserve shared controller files
 and all bot or provider state. Git rollback: revert this PR.
+
+
+## BG — commercial evidence ranking (2026-12-17)
+
+The owner-run commercial shadow report at ledger row 269 observed zero
+budget-reference rows across 175 price receipts: 75 promising catalog hints
+and 39 over-budget hints were comparable, while 61 legacy receipts were not.
+83 of the 114 comparable samples might have incomplete pagination. A catalog
+hint or a low absolute historical price does not establish commercial yield.
+
+The private frontier now reads the pinned replay's exact duration budget
+counts only when its per-duration and aggregate contract agrees. It does not
+redefine the controller's budget policy or infer a price for another duration.
+Budget references improve recheck ordering; an exact minprice hint remains
+a reference, not a quote. Incomplete and unknown budget evidence stays in
+exploration. Tasks where all advertised eligible durations have reported
+no budget rows and no pagination warning are interleaved in a dedicated
+sampled lane, not discarded. That observation does NOT prove exhaustion.
+Legacy metrics without the complete budget contract retain their previous
+ranking behavior and cannot become budget hits. Newer measured observations
+supersede older observations of the same exact scope.
+
+The plan exposes only classification counts and rank reasons, never the
+historical prices or availability. The three queues are interleaved inside
+each existing city/country round-robin, maintaining the entire eligible
+frontier and incident quarantine. No network admission, provider calls,
+publication, booking, bot changes or limits changes are introduced.
+Synthetic regression tests verify ordering, invalid aggregate counts,
+exact duration matching, partial pagination, newer negative observations,
+and a 6,000-task no-starvation case. Actual budget yield and production
+effect remain unmeasured.
+
+Deployment: run the website_bg tests and one-shot pinned oracle_frontier
+summary in a separate candidate release before changing the website-only
+timer. Compare task identities and duration memberships with the preceding
+release on the same stable replay; reject any coverage loss or safety flag
+change. Validate the commercial_reference_counts sum equals price_tasks.
+Do not replace the current release on HOLD or mismatch. Rollback: restore
+the previous website frontier release/unit, preserving shared BG controller
+and all Telegram state; revert the PR if needed.
