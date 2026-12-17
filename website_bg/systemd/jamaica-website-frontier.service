@@ -1,0 +1,15 @@
+[Unit]
+Description=JAMAICA BG private offline frontier refresh (no supplier requests)
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/opt/jamaica-website-frontier/release-224
+ExecStart=/usr/bin/python3 -B -I -c "import sys;sys.path.insert(0,'.');from website_bg.frontier_service import main;sys.exit(main())"
+UMask=0077
+NoNewPrivileges=yes
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=30%
+MemoryMax=512M
+TimeoutStartSec=110s
+SuccessExitStatus=2
+Restart=no
