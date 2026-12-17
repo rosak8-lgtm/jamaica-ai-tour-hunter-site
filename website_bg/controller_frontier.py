@@ -23,6 +23,7 @@ HEX = re.compile(r"[0-9a-f]{64}\Z")
 ID = re.compile(r"[0-9]{7,25}\Z")
 from website_bg.safety import INCIDENT_QUARANTINE
 from website_bg.duration_coverage import summarize
+from website_bg.minprice_reference import hints as minprice_hints
 
 def need(condition, reason):
     if not condition:
@@ -126,7 +127,7 @@ def reference_priorities(chain, price_receipts, now):
     return latest
 
 
-def interleave_reference_tasks(tasks, hints, references):
+def interleave_reference_tasks(tasks, hints, references, special=frozenset()):
     """Alternate price rechecks with exploration; never emit historical prices."""
     def identity(x):
         return x["origin_id"], x["country_id"], x["id_price"], x["depart_date"]
@@ -136,9 +137,13 @@ def interleave_reference_tasks(tasks, hints, references):
     for task in tasks:
         values = [references[(*identity(task), n)][1] for n in task["advertised_nights"]
                   if (*identity(task), n) in references and references[(*identity(task), n)][1] is not None]
+        has_special = any((*identity(task), n) in special for n in task["advertised_nights"])
+        if has_special:
+            task["special_priority_reason"] = "MINPRICE_EXACT_REFERENCE_ONLY"
         if values:
             task["reference_priority_reason"] = "HISTORICAL_POSITIVE_PRICE_RECHECK_ONLY"
-            positive.append((min(values), task))
+        if has_special or values:
+            positive.append(((not has_special, min(values, default=float("inf"))), task))
         else:
             exploration.append(task)
     ranked = deque(t for _, t in sorted(positive, key=lambda item: (item[0], baseline(item[1]))))
@@ -152,7 +157,8 @@ def interleave_reference_tasks(tasks, hints, references):
     return result
 
 
-def make_plan(registry, replay, *, now, historical_intents=None, price_receipts=None):
+def make_plan(registry, replay, *, now, historical_intents=None, price_receipts=None,
+              minprice_snapshot=None):
     need(isinstance(now, datetime) and now.tzinfo is not None, "CLOCK")
     now = now.astimezone(timezone.utc)
     health = registry_health(registry, now)
@@ -170,6 +176,14 @@ def make_plan(registry, replay, *, now, historical_intents=None, price_receipts=
          and 0 < len(chain) <= 1000, "REPLAY_NOT_QUIET")
     hints, quarantine = history_priorities(historical_intents, replay)
     references = reference_priorities(chain, price_receipts, now)
+    special, special_status = set(), "NOT_SUPPLIED"
+    if minprice_snapshot is not None:
+        try:
+            need(type(minprice_snapshot) is tuple and len(minprice_snapshot) == 2, "MINPRICE_INPUT")
+            special, special_status = minprice_hints(*minprice_snapshot, now=now)
+        except (ValueError, TypeError, OverflowError):
+            # Optional ranking input must not suppress normal coverage.
+            special_status = "INVALID_REFERENCE_IGNORED"
     matched, held = set(), 0
     sources = replay["country_sources"]
     seen = replay["active_country_seen"]
@@ -251,7 +265,7 @@ def make_plan(registry, replay, *, now, historical_intents=None, price_receipts=
                 tasks[-1]["historical_priority_reason"] = hints[identity][1]
         if tasks:
             price_groups[key[0]].append((PRIORITY.get(name, 3), cid,
-                interleave_reference_tasks(tasks, hints, references)))
+                interleave_reference_tasks(tasks, hints, references, special)))
     for key, p in pairs.items():
         if key not in fresh:
             reason = "STALE_CATALOG" if key in stale else "NO_VERIFIED_CATALOG"
@@ -261,6 +275,10 @@ def make_plan(registry, replay, *, now, historical_intents=None, price_receipts=
                                              deque([task])))
     prices, discovery = fair(price_groups), fair(discovery_groups)
     extra = dict(historical_incident_tasks_held=held)
+    if minprice_snapshot is not None:
+        extra.update(minprice_status=special_status,
+                     minprice_unique_hints=len(special),
+                     minprice_priority_tasks=sum("special_priority_reason" in t for t in prices))
     if price_receipts is not None:
         extra["reference_priority_tasks"] = sum("reference_priority_reason" in t for t in prices)
     if historical_intents is not None:
