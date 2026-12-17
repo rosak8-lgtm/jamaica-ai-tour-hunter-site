@@ -111,3 +111,35 @@ authorized integration. Rollback: omit the optional argument or revert this
 website-only PR. No Oracle or Telegram state is changed.
 
 Run: `python3 -B -m unittest discover -s website_bg -p 'test_*.py'`.
+
+## BG — Oracle verified frontier handoff (2026-12-17)
+
+`python3 -B -m website_bg.oracle_frontier` is a separate offline process,
+not a dispatcher or a replacement for the Telegram service. It verifies the
+exact deployed RESUME_191 source manifest (7f2e6070...), full source file set,
+the historical 191/196 and chain-51 anchors, independent incident hold, and
+replays the existing quiet ledger using the pinned controller reader.
+The registry and ledger must remain unchanged during the snapshot. An active
+batch, changed source, expired registry or inconsistent evidence is not a
+reason to retry automatically. The Python audit hook blocks network,
+subprocess, file mutations and advisory locks (defence in depth, not an OS
+sandbox). The deployed source must remain owner-only; no live driver is called.
+
+The default prints a redacted aggregate. `--private-plan` emits a private,
+non-executable queue with all current registry scopes and exact catalog tasks;
+the current replay supplies real catalog data only from Irkutsk. Missing
+scopes are discovery intents, not available tours. Linked duration-level price
+metrics improve ranking without emitting prices; older receipts with no
+duration metric or country identity are counted and skipped for ranking.
+Neither budget thresholds nor operator quotas are changed. Plans have a local
+five-minute handoff deadline, not a price validity guarantee. Outputs must
+never enter public feed/booking paths. No automatic retry or timer is installed.
+
+A separate reviewed deployment bundle may stage the snapshot in an isolated
+owner-only website frontier directory. Rollback is simply removing that
+directory; no running service is affected. Git rollback: revert this PR.
+Synthetic unit tests cover the stable snapshot, advancing ledger/registry,
+receipt substitution, source pin, private permissions and real audit denial.
+Oracle full replay, actual source payload compatibility, and runtime yield
+are not established by these tests; confirm them using the provided
+controlled one-shot invocation before any schedule or consumer is added.
