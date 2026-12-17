@@ -17,6 +17,12 @@ need = bridge.need
 
 def prepare(plan, now):
     partial = plan.get("partial_77") is True
+    if "reader_version" in plan:
+        need(plan["reader_version"] == 230 and plan["historical_partial_77"] is True
+             and not partial and plan["completed_prices_77"] == 2 and plan["missing_prices_77"] == 1
+             and plan["held_route_count"] == 3 and plan["verified_history_batches"] >= 78
+             and plan["rows_after_292"] == plan["ledger_rows"] - 292 >= 0
+             and (plan["rows_after_292"] != 0 or plan["rows_sha256"] == ROWS), "READER_230_PROOF")
     if partial:
         need(plan["schema"] == "jamaica.website-bg.coverage-only.v228"
              and plan["classification"] == "PRIVATE_COVERAGE_ONLY"
@@ -43,15 +49,18 @@ def prepare(plan, now):
              "DUPLICATE_OR_HELD_PRICE")
         prices.add(key)
     need(len(scopes) + plan["fresh_scopes"] == plan["registered_scopes"], "COVERAGE_GAP")
-    return dict(plan, schema=SCHEMA, partial_77=partial, classification="PRIVATE_QUEUE_ONLY",
+    return dict(plan, schema=SCHEMA, partial_77=partial or "reader_version" in plan, classification="PRIVATE_QUEUE_ONLY",
                 network_admission=False, automatic_retry=False, controller_repaired=False)
 
 
-def child():
+def child(*, reader=None):
     sys.addaudithook(bridge.readonly_guard)
     try:
-        plan = partial228.run(Path.home(), Path(__file__).resolve().parent.parent,
-                              full=True, wait_seconds=0)
+        package = Path(__file__).resolve().parent.parent
+        if reader is None:
+            plan = partial228.run(Path.home(), package, full=True, wait_seconds=0)
+        else:
+            plan = reader(Path.home(), package)
         obj = prepare(plan, service.utcnow())
     except Exception as exc:
         reason = str(exc)
@@ -66,7 +75,10 @@ def validate_cache(obj, now):
          and type(obj["partial_77"]) is bool and obj["network_admission"] is False
          and obj["automatic_retry"] is False and obj["controller_repaired"] is False, "QUEUE_FORMAT")
     raw = dict(obj)
-    if raw["partial_77"]:
+    if "reader_version" in raw:
+        need(raw.pop("partial_77") is True, "INCIDENT_FLAG")
+        raw["schema"] = service.SCHEMA
+    elif raw["partial_77"]:
         raw.update(schema="jamaica.website-bg.coverage-only.v228", classification="PRIVATE_COVERAGE_ONLY")
     else:
         raw.pop("partial_77")
@@ -74,13 +86,15 @@ def validate_cache(obj, now):
     return prepare(raw, now)
 
 
-def refresh(root, worker=subprocess.run):
+def refresh(root, worker=subprocess.run, *, history230=False):
     root.mkdir(mode=0o700, exist_ok=True)
     service.private_dir(root)
     with service.tempfile.TemporaryFile(dir=root) as f:
         try:
+            entry = ("from website_bg.history230 import run;sys.exit(child(reader=run))"
+                     if history230 else "sys.exit(child())")
             proc = worker([sys.executable, "-I", "-B", "-c",
-                           "import sys;sys.path.insert(0,sys.argv[1]);from website_bg.coverage229 import child;sys.exit(child())",
+                           "import sys;sys.path.insert(0,sys.argv[1]);from website_bg.coverage229 import child;" + entry,
                            str(Path(__file__).resolve().parent.parent)],
                           stdout=f, stderr=subprocess.DEVNULL, timeout=service.TIMEOUT,
                           preexec_fn=service._child_limits, check=False)
@@ -95,20 +109,24 @@ def refresh(root, worker=subprocess.run):
             else:
                 need(proc.returncode == 0, "WORKER_EXIT")
                 obj = validate_cache(obj, service.utcnow())
+                if history230:
+                    need(obj.get("reader_version") == 230, "WRONG_READER")
         except Exception:
             obj = service.hold("INVALID_WORKER_OUTPUT", service.utcnow())
     service._write(root, obj)
     return bridge.summary(obj)
 
 
-def main():
-    root = Path.home()/".local/state/jamaica-website-queue-229"
+def main(*, history230=False):
+    root = Path.home()/".local/state"/("jamaica-website-queue-230" if history230 else "jamaica-website-queue-229")
     if sys.argv[1:] == ["--current"]:
         service.private_dir(root)
         obj = json.loads(bridge.read(root/"frontier.json", service.MAX_BYTES))
+        if history230:
+            need(obj.get("reader_version") == 230, "WRONG_READER")
         out = bridge.summary(validate_cache(obj, service.utcnow()))
     else:
         need(not sys.argv[1:], "ARGUMENTS")
-        out = refresh(root)
+        out = refresh(root, history230=history230)
     print(json.dumps(out, ensure_ascii=False))
     return 0 if out["status"] == "PLANNED" else 2
