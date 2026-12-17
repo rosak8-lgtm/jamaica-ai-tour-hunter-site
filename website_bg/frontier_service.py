@@ -1,7 +1,7 @@
 """Private website-owned BG planning service; never executes a search intent.
 
 The worker uses the read-only replay bridge in a separate process. Only the
-website's own frontier file is replaced. No bot locks, provider requests,
+website's own frontier file is replaced. Shared nonblocking read locks only; no provider requests,
 scheduling of provider calls, publication or booking.
 """
 import datetime as dt
