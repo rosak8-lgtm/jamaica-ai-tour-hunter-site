@@ -1,0 +1,9 @@
+[Unit]
+Description=JAMAICA BG private local frontier snapshot, every three minutes after completion
+[Timer]
+OnActiveSec=30s
+OnUnitInactiveSec=180s
+AccuracySec=5s
+Unit=jamaica-website-frontier.service
+[Install]
+WantedBy=timers.target

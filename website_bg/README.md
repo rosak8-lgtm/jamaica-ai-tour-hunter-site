@@ -143,3 +143,28 @@ receipt substitution, source pin, private permissions and real audit denial.
 Oracle full replay, actual source payload compatibility, and runtime yield
 are not established by these tests; confirm them using the provided
 controlled one-shot invocation before any schedule or consumer is added.
+
+## BG — independent private frontier service (2026-12-17)
+
+The actual Oracle #223 replay returned PLANNED: 634 registered origin/country
+scopes, 3 fresh catalog scopes, 2 stale, 4266 price-list tasks, 631 discovery
+intents and 31753 duration memberships. These were planning counts only, not
+tour inventory. The private queue expired after five minutes. An independent
+local service is therefore needed to renew the snapshot without asking the
+owner to run a terminal command each time.
+
+`frontier_service` starts the pinned, read-only replay in an isolated Python
+child with a 90s timeout and bounded files/address space. It atomically
+replaces only the website-owned frontier.json, under the same directory lock
+as #223. Missing or inconsistent source, active provider operations, malformed
+output or timeout produce a private HOLD; an existing local plan cannot be
+used after expiry. The child has no provider transport and invokes no driver.
+A local timer runs after completion, not a second BG network scheduler.
+The actual network driver still supports only the pinned Irkutsk/priority
+scope. No provider quotas, Telegram services, other operators or public
+catalogs are changed. The service must pass real Oracle first-run and timer
+checks. No verified tour count is implied.
+
+Rollback: disable/stop only jamaica-website-frontier.timer and its service;
+remove its unit files and reviewed release. Preserve shared controller files
+and all bot or provider state. Git rollback: revert this PR.
