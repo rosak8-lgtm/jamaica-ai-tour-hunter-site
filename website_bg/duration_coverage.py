@@ -74,7 +74,13 @@ def summarize(chain, receipt_bytes, *, now):
         eligible = sorted(n for n in advertised if n >= 3)
         queried = set(requested or advertised)
         rows = p.get("duration_price_metrics_v1")
-        metrics = {}
+        metrics, budget_rows = {}, {}
+        # Only the full controller budget contract can supply a rank signal.
+        # Older receipt variants may carry individual budget-like fields but
+        # lack the aggregate linkage. Never infer a budget hit from a price.
+        budget_keys = {"budget_hint_rows", "lowest_budget_api_rub",
+                       "nights_with_approved_budget_reference"}
+        budget_present = budget_keys.intersection(p)
         if rows is not None:
             need(type(rows) is list and len(rows) <= 178, "METRICS")
             for row in rows:
@@ -82,11 +88,31 @@ def summarize(chain, receipt_bytes, *, now):
                 need(integer(n,3,180) and n in eligible and n in queried and n not in metrics
                      and integer(count,1,100_000_000) and integer(low,1000,20_000_000), "METRIC_SCOPE")
                 metrics[n] = (count, low)
+                if budget_present:
+                    need(budget_present == budget_keys, "BUDGET_METRIC_FIELDS")
+                    b, blo = row.get("budget_hint_rows"), row.get("lowest_budget_api_rub")
+                    need(integer(b, 0, count) and
+                         ((b == 0 and blo is None) or
+                          (b > 0 and type(blo) is int and blo == low)),
+                         "BUDGET_METRIC_SCOPE")
+                    need("lowest_budget_api_rub" in row, "BUDGET_METRIC_FIELDS")
+                    budget_rows[n] = b
             need(type(p.get("two_adult_price_rows")) is int
                  and sum(x[0] for x in metrics.values()) == p["two_adult_price_rows"]
                  and sorted(metrics) == p.get("nights_in_actual_two_adult_reference_rows")
                  and min((x[1] for x in metrics.values()), default=None) == p.get("lowest_2adult_api_rub"),
                  "METRIC_TOTALS")
+            if budget_present:
+                total_budget = p.get("budget_hint_rows")
+                hits = sorted(n for n, b in budget_rows.items() if b)
+                min_budget = min((metrics[n][1] for n in hits), default=None)
+                need(budget_present == budget_keys and
+                     integer(total_budget, 0, p["two_adult_price_rows"]) and
+                     total_budget == sum(budget_rows.values()) and
+                     p["nights_with_approved_budget_reference"] == hits and
+                     p["lowest_budget_api_rub"] == min_budget and
+                     (min_budget is None or type(p["lowest_budget_api_rub"]) is int),
+                     "BUDGET_METRIC_TOTALS")
         need(type(p.get("pagination_may_be_incomplete")) is bool, "PAGINATION")
         durations = []
         for n in eligible:
@@ -96,7 +122,10 @@ def summarize(chain, receipt_bytes, *, now):
                       "NO_POSITIVE_REFERENCE_IN_RESPONSE")
             durations.append(dict(nights=n, status=status,
                                   reference_rows=metrics[n][0] if n in metrics else None,
-                                  historical_minimum_2adult_rub=metrics[n][1] if n in metrics else None))
+                                  historical_minimum_2adult_rub=metrics[n][1] if n in metrics else None,
+                                  historical_budget_reference_rows=(
+                                      budget_rows.get(n, 0) if rows is not None and
+                                      budget_present == budget_keys and n in queried else None)))
         results.append(dict(country_id=route["country_id"], country=route["country"],
                             id_price=route["id_price"], depart_date=route["date"],
                             observed_at_utc=t.isoformat(), receipt_sha256=digest,

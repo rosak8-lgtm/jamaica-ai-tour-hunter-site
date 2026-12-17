@@ -78,4 +78,59 @@ class DurationCoverageTests(unittest.TestCase):
         self.assertEqual(p["status_counts"],q["status_counts"])
         self.assertEqual(p["observations"][0]["durations"],q["observations"][0]["durations"])
 
+def budget_fixture():
+    o = fixture()
+    p = o["price_result"]
+    p.update(budget_hint_rows=0, lowest_budget_api_rub=None,
+             nights_with_approved_budget_reference=[])
+    return o
+
+
+class BudgetCoverageTests(unittest.TestCase):
+    def test_observed_budget_hit_and_requested_empty_are_distinct(self):
+        o = budget_fixture()
+        p = o["price_result"]
+        p.update(budget_hint_rows=1, lowest_budget_api_rub=70000,
+                 lowest_2adult_api_rub=70000, nights_with_approved_budget_reference=[7])
+        p["duration_price_metrics_v1"][0].update(
+            budget_hint_rows=1, lowest_budget_api_rub=70000, lowest_2adult_api_rub=70000)
+        result = run(o)
+        counts = {m["nights"]: m["historical_budget_reference_rows"]
+                  for m in result["observations"][0]["durations"]}
+        self.assertEqual(counts, {4:None,6:None,7:1,9:0,11:None,13:None,14:0})
+        self.assertFalse(result["publication_allowed"])
+        self.assertFalse(result["observations"][0]["completeness_proven"])
+
+    def test_missing_aggregate_does_not_infer_budget(self):
+        o = fixture()
+        for m in run(o)["observations"][0]["durations"]:
+            self.assertIsNone(m["historical_budget_reference_rows"])
+
+    def test_inconsistent_budget_total_and_nights_rejected(self):
+        for key,value in (("budget_hint_rows",1),("budget_hint_rows",False),
+                          ("lowest_budget_api_rub",10000),
+                          ("nights_with_approved_budget_reference",[14])):
+            o=budget_fixture();o["price_result"][key]=value
+            with self.subTest(key=key,value=value), self.assertRaisesRegex(ValueError,"BUDGET_METRIC_TOTALS"):
+                run(o)
+
+    def test_partial_contract_and_invalid_count_fail_closed(self):
+        o=budget_fixture();del o["price_result"]["lowest_budget_api_rub"]
+        with self.assertRaisesRegex(ValueError,"BUDGET_METRIC_FIELDS"):run(o)
+        for value in (-1,4,True):
+            o=budget_fixture()
+            o["price_result"]["duration_price_metrics_v1"][0]["budget_hint_rows"]=value
+            with self.assertRaisesRegex(ValueError,"BUDGET_METRIC_SCOPE"):run(o)
+
+    def test_empty_receipt_is_not_exhaustion(self):
+        o=budget_fixture();p=o["price_result"]
+        p.update(duration_price_metrics_v1=[],two_adult_price_rows=0,
+                 nights_in_actual_two_adult_reference_rows=[],lowest_2adult_api_rub=None,
+                 pagination_may_be_incomplete=False)
+        result=run(o)["observations"][0]
+        self.assertFalse(result["completeness_proven"])
+        self.assertEqual([m["historical_budget_reference_rows"] for m in result["durations"]],
+                         [None,None,0,0,None,None,0])
+
+
 if __name__=="__main__":unittest.main()

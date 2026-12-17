@@ -262,4 +262,101 @@ class ReferenceFrontierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"REFERENCE_TIME_CONFLICT"):
             make_plan(r,v,now=NOW,price_receipts=[a,b])
 
+class CommercialReferenceTests(unittest.TestCase):
+    def receipt(self, replay, pid, day, nights, amount, *, hit=False, partial=False, observed=NOW-timedelta(minutes=30)):
+        raw=ReferenceFrontierTests().receipt(replay,pid,day,amount,observed=observed,nights=nights)
+        obj=json.loads(raw);p=obj["price_result"]
+        p.update(budget_hint_rows=int(hit),lowest_budget_api_rub=amount if hit else None,
+                 nights_with_approved_budget_reference=[nights] if hit else [],
+                 pagination_may_be_incomplete=partial)
+        if amount is not None:
+            p["duration_price_metrics_v1"][0].update(
+                budget_hint_rows=int(hit),lowest_budget_api_rub=amount if hit else None)
+        raw=json.dumps(obj,sort_keys=True).encode()
+        replay["chain"][-1]["receipt_sha256"]=[hashlib.sha256(raw).hexdigest()]
+        return raw
+
+    def single_nights(self,r,v):
+        refs=v["country_sources"][VN]["record"]["result"]["refs"]
+        for row,n in zip(refs,[3,7,14,3]):
+            row["advertised_nights"]=[n]
+        return refs
+
+    def test_budget_evidence_beats_lower_absolute_over_budget_price(self):
+        r,v=fixture();self.single_nights(r,v)
+        a=self.receipt(v,"121110000001","2027-01-13",3,65000)
+        b=self.receipt(v,"121110000001","2028-01-13",14,110000,hit=True,partial=True)
+        p=make_plan(r,v,now=NOW,price_receipts=[a,b])
+        self.assertEqual([(x["id_price"],x["depart_date"]) for x in p["price_tasks"]],
+            [("121110000001","2028-01-13"),("121110000002","2027-01-13"),
+             ("121110000001","2027-01-13")])
+        self.assertEqual(p["commercial_reference_counts"],{
+            "HISTORICAL_BUDGET_REFERENCE_RECHECK_ONLY":1,
+            "NO_COMPARABLE_BUDGET_EVIDENCE":1,"SAMPLED_NO_BUDGET_REFERENCE_ONLY":1})
+        self.assertEqual(len(p["price_tasks"]),len(make_plan(r,v,now=NOW)["price_tasks"]))
+        self.assertEqual(p["discovery_tasks"],make_plan(r,v,now=NOW)["discovery_tasks"])
+        for task in p["price_tasks"]:
+            self.assertFalse({"historical_minimum_2adult_rub","historical_budget_reference_rows"} & task.keys())
+            self.assertNotIn(110000,task.values());self.assertNotIn(65000,task.values())
+        for key in ("publication_allowed","dispatch_allowed","bookable"):
+            self.assertFalse(p[key])
+        self.assertEqual(p["provider_requests"],0)
+
+    def test_no_hit_exploration_precedes_sampled_routes(self):
+        r,v=fixture();self.single_nights(r,v)
+        a=self.receipt(v,"121110000001","2027-01-13",3,65000)
+        p=make_plan(r,v,now=NOW,price_receipts=[a])
+        self.assertEqual(p["price_tasks"][0]["id_price"],"121110000002")
+        self.assertEqual(p["commercial_reference_counts"]["SAMPLED_NO_BUDGET_REFERENCE_ONLY"],1)
+        self.assertEqual(len(p["price_tasks"]),3)
+
+    def test_partial_or_unqueried_nights_keep_exploration(self):
+        r,v=fixture()
+        for partial in (True,False):
+            a=self.receipt(v,"121110000001","2027-01-13",7,100000,partial=partial)
+            p=make_plan(r,v,now=NOW,price_receipts=[a])
+            self.assertEqual(p["price_tasks"][0]["commercial_priority_reason"],
+                             "INCOMPLETE_BUDGET_EVIDENCE_EXPLORE")
+            self.assertEqual(p["price_tasks"][0]["advertised_nights"],[3,7,14])
+            v["chain"].pop()
+
+    def test_latest_observation_supersedes_old_budget_hit(self):
+        r,v=fixture();self.single_nights(r,v)
+        a=self.receipt(v,"121110000001","2027-01-13",3,55000,hit=True)
+        b=self.receipt(v,"121110000001","2027-01-13",3,None,
+                       observed=NOW-timedelta(minutes=10))
+        p=make_plan(r,v,now=NOW,price_receipts=[b,a])
+        self.assertNotIn("HISTORICAL_BUDGET_REFERENCE_RECHECK_ONLY",p["commercial_reference_counts"])
+        self.assertEqual(p["commercial_reference_counts"]["SAMPLED_NO_BUDGET_REFERENCE_ONLY"],1)
+
+    def test_wrong_duration_cannot_rank_other_duration(self):
+        r,v=fixture();self.single_nights(r,v)
+        a=self.receipt(v,"121110000001","2027-01-13",14,110000,hit=True)
+        p=make_plan(r,v,now=NOW,price_receipts=[a])
+        self.assertEqual(p["commercial_reference_counts"],{"NO_COMPARABLE_BUDGET_EVIDENCE":3})
+
+    def test_same_time_different_evidence_fails_closed(self):
+        r,v=fixture()
+        a=self.receipt(v,"121110000001","2027-01-13",7,70000,hit=True)
+        b=self.receipt(v,"121110000001","2027-01-13",7,70000,hit=False)
+        with self.assertRaisesRegex(ValueError,"REFERENCE_TIME_CONFLICT"):
+            make_plan(r,v,now=NOW,price_receipts=[a,b])
+
+    def test_three_lanes_have_no_starvation_or_duplicate(self):
+        from website_bg.controller_frontier import interleave_reference_tasks
+        tasks=[];refs={}
+        for i in range(6000):
+            k=(IRKUTSK_ID,VN,str(121110000000+i),"2027-01-13")
+            tasks.append(dict(zip(("origin_id","country_id","id_price","depart_date"),k),
+                              advertised_nights=[7]))
+            if i%3 != 1:
+                refs[(*k,7)]=(NOW,70000 if i%3==0 else 100000,
+                              1 if i%3==0 else 0,False)
+        ordered=list(interleave_reference_tasks(tasks,{},refs))
+        self.assertEqual(len({x["id_price"] for x in ordered}),len(tasks))
+        self.assertEqual([x["id_price"] for x in ordered], [x["id_price"] for x in tasks])
+        self.assertEqual([x.get("commercial_priority_reason") for x in ordered[:3]],
+            ["HISTORICAL_BUDGET_REFERENCE_RECHECK_ONLY",None,"SAMPLED_NO_BUDGET_REFERENCE_ONLY"])
+
+
 if __name__=="__main__":unittest.main()
