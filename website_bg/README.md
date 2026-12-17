@@ -76,3 +76,38 @@ Group observed calendar entries by exact origin/country/date/id_price, retaining
 ## S60 — FLTX reference response contract
 
 Port of the V154 archive's `origin_queue.py` (SHA-256 `74c8b4979036946c494368dcfd27078163cd525b63f3cbf571909aa76192d217`) and `refresh.py` (`7ca1f366771a307fbdd28affd9eb336fe912476aba73461b9da12de7f7986875`). Preserves the official reference URL, strict matrix extraction without JS execution, flag >=2 rule, 12h minimum refresh interval, 24h registry TTL, 4MB decoded and wire bounds, HTTP Date/Age checks when supplied, and >50% route-count-drop review. Adds original-response completion time, digest, explicit reservation and no-redirect response metadata, a 5-minute handoff deadline, Irkutsk route presence, and strict current registry validation. `request_spec` is a due-check only; `prepare` accepts a trusted controller response in memory and returns a candidate, never writes the live registry. A metadata dict is not evidence of actual operator access or an authenticated ledger record. The common controller must add an explicitly reviewed fltx_reference operation, enforce its own aggregate admission and holds, persist reservation/result/receipt, verify provenance and commit under the existing registry writer lock with backup and compare-before-replace. Do not disguise it as browser_get or files, change the rate policy, run the old V154 network path, or fabricate completion times from historical files. No live launcher, no automatic retry, no other operator changes. Rollback: revert website-only PR.
+
+## BG — minprice reference ranking (2026-12-17)
+
+BG's [official price API documentation](https://export.bgoperator.ru/load-xml-prices.html)
+section 5 describes a city-scoped XML hot-specials feed. The agency contact
+referred JAMAICA to this documentation on 2026-12-17; it does not confirm a
+numeric request quota or any equivalence to the BEST PRICE visual badge.
+
+`controller_frontier.make_plan(..., minprice_snapshot=(raw_xml, receipt))`
+accepts optional bytes from a trusted common controller, not a client upload.
+The receipt schema is `jamaica.bg.minprice.receipt.v1` with origin_id,
+url (the proposed HTTPS minprice endpoint), http_status=200, redirect_count=0,
+completed_at_utc and body_sha256. The future controller must verify actual
+response provenance, HTTPS compatibility, admission and aggregate limits.
+Completion timestamp must come from actual receipt, never from import time.
+The 15-minute age is a local ranking cutoff, not a price validity guarantee.
+
+Only exact origin/country/id_price/departure/duration identities already in
+the fresh, replay-linked catalog can be prioritized. Duplicate hints collapse;
+missing/malformed/expired XML leaves the baseline plan intact. Hinted tasks
+alternate with exploration, with existing historical ranking retained.
+Neither URL nor quoted price leaves the parser. A missing hint is not proof
+of no availability. No new route tasks are created or removed. The latched
+gate, incident quarantine, registry freshness, visual proof and publication
+restrictions are unchanged.
+
+The controller currently supplies Irkutsk only; the parser is city-scoped,
+but multi-city dispatch and real feed receipt linkage remain unimplemented.
+No live transport, ledger operation, provider call, booking or public catalog
+write is included. The source schema is tested using synthetic fixtures;
+actual payload compatibility and yield improvement must be measured after
+authorized integration. Rollback: omit the optional argument or revert this
+website-only PR. No Oracle or Telegram state is changed.
+
+Run: `python3 -B -m unittest discover -s website_bg -p 'test_*.py'`.
