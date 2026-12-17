@@ -87,7 +87,7 @@ def exclude(plan, blocked):
     return plan
 
 
-def run(home, package):
+def run(home, package, *, full=False, wait_seconds=480):
     dest = home / ".local/share/jamaica-bg-resume-191"
     registry = home / ".local/state/jamaica-multi-city-preflight/registry.json"
     bridge.private_dir(registry.parent)
@@ -98,7 +98,7 @@ def run(home, package):
     c = importlib.import_module("continue_batch")
     need(c.verify.__code__.co_filename == str(path), "VERIFIER_ORIGIN")
     root = home / c.b.ROOT
-    with bridge.controller_read_lock_wait(root, 480):
+    with bridge.controller_read_lock_wait(root, wait_seconds):
         now = datetime.now(timezone.utc)
         epoch = int(now.timestamp())
         try:
@@ -117,7 +117,9 @@ def run(home, package):
             exclude(plan, blocked)
     bridge.verify_sources(dest, package)
     need(0 <= datetime.now(timezone.utc).timestamp() - epoch < 300, "PLAN_CLOCK")
-    out = bridge.summary(plan)
+    if full and not blocked:
+        return plan
+    out = plan if full else bridge.summary(plan)
     out.update(schema="jamaica.website-bg.coverage-only.v228",
                classification="PRIVATE_COVERAGE_ONLY", partial_77=bool(blocked),
                controller_repaired=False, automatic_retry=False, network_admission=False)
