@@ -1277,9 +1277,9 @@ function renderPriceCalendar(rows,partyTwo){
  }
 }
 function searchEmptyState({complete, hasAny, hasCity, catalogDate, catalogStale, requested}){
- if(!complete)return {title:"Каталог загружен не полностью", text:"Пока нельзя сказать, есть ли совпадения. Попробуйте обновить каталог."};
+ if(!complete)return {title:"Каталог загружен не полностью", text:"Каталог загружен не полностью. Проверяем доступные разделы. Пока нельзя сказать, есть ли совпадения."};
  if(catalogStale&&!hasAny)return {title:"Нужно обновление каталога",text:"Последняя выгрузка: "+catalogDate+". В ней нет свежих проверенных туров. Это не означает, что у туроператора нет вариантов."};
- if(!hasAny)return {title:"Пока нет свежих туров в каталоге",text:"Свежих проверенных карточек ещё нет ни для одного города. Это не означает, что у туроператора нет вариантов. Показываем только актуальные проверенные варианты."};
+ if(!hasAny)return {title:"Пока нет свежих туров в каталоге",text:"Свежих проверенных карточек ещё нет ни для одного города. Это не означает, что у туроператора нет туров. Показываем только актуальные проверенные варианты."};
  if(!hasCity)return {title:"Нет свежих туров из выбранного города",text:"Из этого города свежих карточек пока нет. Ниже предложим другой город, если там есть подходящие варианты."};
  return {title:"Пока нет свежих вариантов по выбранным параметрам",text:requested?"Для направления «"+requested+"» совпадений нет. Попробуйте изменить даты или длительность.":"Попробуйте изменить даты, длительность или другие условия поиска."};
 }
@@ -1469,8 +1469,9 @@ function renderTourPreviewsBody(reset){
    const requested=$("destination").value.trim();
    const city=$("departure").value;
    const rowsForStatus=verifiedRows();
+   const hasCity=verifiedRows().some(x=>x.origin===city);
    const emptyState=searchEmptyState({complete:previewFullLoaded,hasAny:rowsForStatus.length>0,
-     hasCity:rowsForStatus.some(x=>x.origin===city),catalogDate:previewPriceAsOf,
+     hasCity,catalogDate:previewPriceAsOf,
      catalogStale:!previewPriceListed,requested});
    target.append(el("div","empty",emptyState.text));
  }
