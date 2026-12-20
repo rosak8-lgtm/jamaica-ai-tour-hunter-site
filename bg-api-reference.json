@@ -1,8 +1,1 @@
-{
-  "schema": "jamaica.bg-api-reference-catalog.v1",
-  "refreshed_at_utc": "2026-12-20T04:44:00Z",
-  "source_verified": false,
-  "bookable": false,
-  "quote_verified": false,
-  "previews": []
-}
+{"schema":"jamaica.bg-api-reference-catalog.v1","refreshed_at_utc":"2026-12-20T05:02:57.865264+00:00","source_verified":true,"bookable":false,"quote_verified":false,"previews":[{"id":"bg_583099223bbb7d2e41246416","hotel_id":"102610231354","hotel":"HOME PARK HOTEL PHU QUOC","origin":"Москва","country":"Вьетнам","resort":"Фукуок","room":"DOUBLE WITH SEA VIEW BB","depart_date":"2027-01-24","nights":4,"status":"BG_API_PRICE_REFERENCE_ONLY","price_source":"BG_OFFICIAL_API_DIRECT_ECONOMY","price_reference_party":"TWO_ADULTS","price_reference_rub":218493,"price_observed_at_utc":"2026-12-20T05:02:51+00:00","bookable":false,"quote_verified":false,"availability_verified":false,"flight_verified":false,"evidence":{"evidence_type":"REPLAYED_OFFICIAL_BG_API","priority_price_list":true,"direct_economy_both_directions":true,"hotel_quota_positive":true,"visual_proof":false,"observed_at_utc":"2026-12-20T05:02:51+00:00","catalog_observed_at_utc":"2026-12-20T05:00:44+00:00"}},{"id":"bg_8f0d1d1be87e5c865f717209","hotel_id":"102617974514","hotel":"HOA BINH PHU QUOC RESORT","origin":"Москва","country":"Вьетнам","resort":"Фукуок","room":"ROH DOUBLE BB","depart_date":"2027-01-24","nights":4,"status":"BG_API_PRICE_REFERENCE_ONLY","price_source":"BG_OFFICIAL_API_DIRECT_ECONOMY","price_reference_party":"TWO_ADULTS","price_reference_rub":220815,"price_observed_at_utc":"2026-12-20T05:02:51+00:00","bookable":false,"quote_verified":false,"availability_verified":false,"flight_verified":false,"evidence":{"evidence_type":"REPLAYED_OFFICIAL_BG_API","priority_price_list":true,"direct_economy_both_directions":true,"hotel_quota_positive":true,"visual_proof":false,"observed_at_utc":"2026-12-20T05:02:51+00:00","catalog_observed_at_utc":"2026-12-20T05:00:44+00:00"}}]}
