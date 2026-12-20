@@ -14,6 +14,13 @@ function parse(feed,now=Date.now()){
  const counts=new Map();for(const r of feed.previews)if(r&&typeof r.id==="string")counts.set(r.id,(counts.get(r.id)||0)+1);
  return feed.previews.filter(r=>eligible(r,now)&&counts.get(r.id)===1&&Date.parse(r.price_observed_at_utc)<=Date.parse(feed.refreshed_at_utc)+30000);
 }
-async function load(){try{const res=await fetch("./bg-api-reference.json",{cache:"no-store",signal:AbortSignal.timeout(5000)});return res.ok?parse(await res.json()):[];}catch{return [];}}
+const EDGE="https://jamaica-api.zordek555-6c3.workers.dev/api/catalog";
+async function load(){
+ try{
+  const res=await fetch(EDGE,{cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(1800)});
+  if(res.ok){const feed=await res.json();if(feed&&feed.schema===SCHEMA&&Array.isArray(feed.previews))return parse(feed);}
+ }catch{}
+ try{const res=await fetch("./bg-api-reference.json",{cache:"no-store",signal:AbortSignal.timeout(3000)});return res.ok?parse(await res.json()):[];}catch{return [];}
+}
 root.JamaicaBgApiReference=Object.freeze({eligible,parse,load});
 })(globalThis);
