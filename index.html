@@ -603,14 +603,15 @@ function refreshSourceCoverage(now=Date.now()){
 let sourceCoverageFirstExpanded=false;
 let visualProofs=new Map();
 let applicationRows=[];
+let bgApiRows=[];
 const isBgApiReference=x=>/^bg_[a-f0-9]{24}$/.test(x.id||"");
 const isApplicationReference=x=>/^(?:pg|an|bg)_[a-f0-9]{24}$/.test(x.id||"");
-const eligibleReference=(x,now=Date.now())=>isBgApiReference(x)?window.JamaicaBgApiReference.eligible(x,now):window.JamaicaApplicationReference.eligible(x,now);
 const referenceDetail=x=>isBgApiReference(x)?"bg-api-detail.html?id=":isApplicationReference(x)?"application-detail.html?id=":"preview.html?id=";
 const renderSnapshot=window.JamaicaPublicVisualPolicy.createRenderSnapshot(()=>{
  const now=Date.now();
  return [...window.JamaicaPublicVisualPolicy.filter(previewRecords,visualProofs,now),
-  ...applicationRows.filter(x=>eligibleReference(x,now))];
+  ...applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x,now)),
+  ...bgApiRows.filter(x=>window.JamaicaBgApiReference.eligible(x,now))];
 });
 const verifiedRows=()=>renderSnapshot.rows();
 /* Simple local browser saved tours; does not make supplier bookings. */
@@ -753,7 +754,8 @@ let selectedMatchCount=0;
 const fullCountryNames=JSON.parse(document.getElementById("countries-data").textContent)
   .map(c=>c.n).filter(name=>typeof name==="string");
 function referencePrice(x){
- if(isApplicationReference(x))return eligibleReference(x)?x.price_reference_rub:null;
+ if(isBgApiReference(x))return window.JamaicaBgApiReference.eligible(x)?x.price_reference_rub:null;
+ if(isApplicationReference(x))return window.JamaicaApplicationReference.eligible(x)?x.price_reference_rub:null;
  if(!previewPriceListed)return null;
  return window.JamaicaPublicVisualPolicy.observedPrice(x,visualProofs);
 }
@@ -1998,15 +2000,16 @@ async function refreshCatalog(){
  if(catalogRefreshInFlight)return;
  catalogRefreshInFlight=true;
  try{
-  const secondFeed=Promise.all([window.JamaicaApplicationReference.load(),window.JamaicaBgApiReference.load()]).then(([rows,bg])=>{
-   applicationRows=[...rows,...bg];
+  const secondFeed=window.JamaicaApplicationReference.load().then(rows=>{
+   applicationRows=rows;
    if(rows.length)previewsLoaded=true;
    sourceFilterOptions();renderTourPreviews(true);
   });
+  const bgFeed=window.JamaicaBgApiReference.load().then(rows=>{bgApiRows=rows;if(rows.length)previewsLoaded=true;sourceFilterOptions();renderTourPreviews(true);});
   const hourlyLoad=loadHourlyCheckedDates().then(()=>renderHourlyCheckedDates());
   const proofReady=loadVisualProofs(false);
   await Promise.all([proofReady,loadTourPreviews(proofReady)]);
-  await secondFeed;
+  await Promise.all([secondFeed,bgFeed]);
   void hourlyLoad;
   sourceFilterOptions();renderTourPreviews(true);
   // Pages can briefly serve different generations of the two files. Retry
@@ -2115,7 +2118,10 @@ setInterval(()=>{
  if($("historicalHotels").open){renderHistoricalHotels();void loadHistoricalHotels();}
  let changed=refreshSourceCoverage(now);
  const previousApplicationCount=applicationRows.length;
- applicationRows=applicationRows.filter(x=>eligibleReference(x,now));
+ applicationRows=applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x,now));
+ const previousBgCount=bgApiRows.length;
+ bgApiRows=bgApiRows.filter(x=>window.JamaicaBgApiReference.eligible(x,now));
+ if(previousBgCount!==bgApiRows.length)changed=true;
  if(previousApplicationCount!==applicationRows.length)changed=true;
  for(const [id,proof] of visualProofs){
   if(now-Date.parse(proof.observed_at_utc)>15*60*1000){
