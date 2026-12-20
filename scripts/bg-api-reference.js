@@ -1,0 +1,19 @@
+/* BG API reference offers. Independent of browser proof and other operators. */
+(function(root){"use strict";
+const SCHEMA="jamaica.bg-api-reference-catalog.v1";
+const label=s=>typeof s==="string"&&s.length>0&&s.length<=200&&s===s.trim()&&!/[<>{}\x00-\x1f]/.test(s);
+function fresh(s,now){return typeof s==="string"&&/(?:Z|[+-]\d{2}:\d{2})$/.test(s)&&Number.isFinite(Date.parse(s))&&now-Date.parse(s)>=-30000&&now-Date.parse(s)<=900000;}
+function validDate(s){if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const t=Date.parse(s+"T00:00:00Z");return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===s;}
+function eligible(r,now=Date.now()){
+ if(!r||typeof r!=="object"||!Number.isFinite(now)||!/^bg_[a-f0-9]{24}$/.test(r.id||"")||r.status!=="BG_API_PRICE_REFERENCE_ONLY"||r.price_source!=="BG_OFFICIAL_API_DIRECT_ECONOMY"||r.price_reference_party!=="TWO_ADULTS"||!["origin","country","hotel","room","resort"].every(k=>label(r[k]))||!/^\d{7,20}$/.test(r.hotel_id||"")||!["bookable","quote_verified","availability_verified","flight_verified"].every(k=>r[k]===false)||!validDate(r.depart_date)||r.depart_date<=new Date(now).toISOString().slice(0,10)||!Number.isInteger(r.nights)||r.nights<1||r.nights>180||!Number.isSafeInteger(r.price_reference_rub)||r.price_reference_rub<1000||r.price_reference_rub>20000000)return false;
+ const e=r.evidence;
+ return !!e&&e.evidence_type==="REPLAYED_OFFICIAL_BG_API"&&e.priority_price_list===true&&e.direct_economy_both_directions===true&&e.hotel_quota_positive===true&&e.visual_proof===false&&e.observed_at_utc===r.price_observed_at_utc&&fresh(e.observed_at_utc,now)&&fresh(e.catalog_observed_at_utc,now)&&Date.parse(e.catalog_observed_at_utc)<=Date.parse(e.observed_at_utc);
+}
+function parse(feed,now=Date.now()){
+ if(!feed||feed.schema!==SCHEMA||feed.bookable!==false||feed.quote_verified!==false||feed.source_verified!==true||!Array.isArray(feed.previews)||feed.previews.length>5000||!fresh(feed.refreshed_at_utc,now))return [];
+ const counts=new Map();for(const r of feed.previews)if(r&&typeof r.id==="string")counts.set(r.id,(counts.get(r.id)||0)+1);
+ return feed.previews.filter(r=>eligible(r,now)&&counts.get(r.id)===1&&Date.parse(r.price_observed_at_utc)<=Date.parse(feed.refreshed_at_utc)+30000);
+}
+async function load(){try{const res=await fetch("./bg-api-reference.json",{cache:"no-store",signal:AbortSignal.timeout(5000)});return res.ok?parse(await res.json()):[];}catch{return [];}}
+root.JamaicaBgApiReference=Object.freeze({eligible,parse,load});
+})(globalThis);
