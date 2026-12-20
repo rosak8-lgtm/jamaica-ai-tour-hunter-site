@@ -282,6 +282,7 @@
 <script src="./scripts/departure-geo.js"></script>
 <script src="./scripts/search-recovery.js"></script>
 <script src="./scripts/application-reference.js"></script>
+<script src="./scripts/bg-api-reference.js"></script>
 <script src="./scripts/marketplace-v130.js"></script>
 <script src="./scripts/commercial-v133.js"></script>
 <script>
@@ -602,11 +603,15 @@ function refreshSourceCoverage(now=Date.now()){
 let sourceCoverageFirstExpanded=false;
 let visualProofs=new Map();
 let applicationRows=[];
-const isApplicationReference=x=>/^(?:pg|an)_[a-f0-9]{24}$/.test(x.id||"");
+let bgApiRows=[];
+const isBgApiReference=x=>/^bg_[a-f0-9]{24}$/.test(x.id||"");
+const isApplicationReference=x=>/^(?:pg|an|bg)_[a-f0-9]{24}$/.test(x.id||"");
+const referenceDetail=x=>isBgApiReference(x)?"bg-api-detail.html?id=":isApplicationReference(x)?"application-detail.html?id=":"preview.html?id=";
 const renderSnapshot=window.JamaicaPublicVisualPolicy.createRenderSnapshot(()=>{
  const now=Date.now();
  return [...window.JamaicaPublicVisualPolicy.filter(previewRecords,visualProofs,now),
-  ...applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x,now))];
+  ...applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x,now)),
+  ...bgApiRows.filter(x=>window.JamaicaBgApiReference.eligible(x,now))];
 });
 const verifiedRows=()=>renderSnapshot.rows();
 /* Simple local browser saved tours; does not make supplier bookings. */
@@ -615,14 +620,14 @@ const favoriteIds=new Set();
 try{
  const saved=JSON.parse(localStorage.getItem(favoriteStoreKey)||"[]");
  if(Array.isArray(saved))for(const id of saved.slice(0,300)){
-  if(typeof id==="string"&&/^(?:p|pg|an)_[a-f0-9]{24}$/.test(id))favoriteIds.add(id);
+  if(typeof id==="string"&&/^(?:p|pg|an|bg)_[a-f0-9]{24}$/.test(id))favoriteIds.add(id);
  }
 }catch(error){}
 function updateFavoriteCounter(){
  $("favoritesCount").textContent=String(favoriteIds.size);
 }
 function saveFavorite(id){
- if(!/^(?:p|pg|an)_[a-f0-9]{24}$/.test(id))return false;
+ if(!/^(?:p|pg|an|bg)_[a-f0-9]{24}$/.test(id))return false;
  if(favoriteIds.has(id))favoriteIds.delete(id);
  else{
   if(favoriteIds.size>=300)return false;
@@ -749,12 +754,13 @@ let selectedMatchCount=0;
 const fullCountryNames=JSON.parse(document.getElementById("countries-data").textContent)
   .map(c=>c.n).filter(name=>typeof name==="string");
 function referencePrice(x){
+ if(isBgApiReference(x))return window.JamaicaBgApiReference.eligible(x)?x.price_reference_rub:null;
  if(isApplicationReference(x))return window.JamaicaApplicationReference.eligible(x)?x.price_reference_rub:null;
  if(!previewPriceListed)return null;
  return window.JamaicaPublicVisualPolicy.observedPrice(x,visualProofs);
 }
 function currentReferencePrice(x){
- return previewPriceFresh?referencePrice(x):null;
+ return isBgApiReference(x)?referencePrice(x):previewPriceFresh?referencePrice(x):null;
 }
 function previewPriceCompare(a,b){
  const ap=referencePrice(a),bp=referencePrice(b);
@@ -1252,7 +1258,7 @@ function renderCommercialShelves(rows,city,partyTwo,moment){
    const card=el("article","commercialTile");
    card.append(previewCardPhoto(row),el("span","countryBadge",row.country),el("strong","",row.hotel),el("span","marketPrice",amount.toLocaleString("ru-RU")+" ₽"),el("small","",row.depart_date.split("-").reverse().join(".")+" · "+row.nights+" ноч."));
    const link=el("a","btn btnTeal","Посмотреть тур");
-   link.href=(isApplicationReference(row)?"application-detail.html?id=":"preview.html?id=")+encodeURIComponent(row.id);
+   link.href=referenceDetail(row)+encodeURIComponent(row.id);
    card.append(link);rail.append(card);
   }
   section.append(rail);root.append(section);
@@ -1442,7 +1448,7 @@ function renderTourPreviewsBody(reset){
    card.append(el("strong","alternativeTourPrice",amount===null?"Стоимость уточняется":
      new Intl.NumberFormat("ru-RU").format(amount)+" ₽ за 2 взрослых на момент проверки"));
    const details=el("a","btn btnWhite","Посмотреть тур →");
-   details.href=(isApplicationReference(candidate)?"application-detail.html?id=":"preview.html?id=")+
+   details.href=referenceDetail(candidate)+
      encodeURIComponent(candidate.id)+partySuffix;
    card.append(details);
    (i<8?alternativeCards:moreCards).append(card);
@@ -1471,12 +1477,12 @@ function renderTourPreviewsBody(reset){
  }
  for(const x of list.slice(previewVisible,previewVisible+30)){
    const card=el("article","offerCard tourResultCard");
-   card.dataset.visualVerified=isApplicationReference(x)?"APPLICATION_PRICE_AND_FILTERS":"BEST_PRICE_BOTH_GREEN";
+   card.dataset.visualVerified=isBgApiReference(x)?"API_PRIORITY_DIRECT_ECONOMY":isApplicationReference(x)?"APPLICATION_PRICE_AND_FILTERS":"BEST_PRICE_BOTH_GREEN";
    card.dataset.previewId=x.id;
    card.append(previewCardPhoto(x));
    const observedAt=isApplicationReference(x)?x.price_observed_at_utc:visualProofs.get(x.id)?.observed_at_utc;
    const seen=new Date(observedAt).toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"short"});
-   const label=el("div","visualEvidenceStatus","✓ Проверено JAMAICA · "+seen);
+   const label=el("div","visualEvidenceStatus",(isBgApiReference(x)?"Цена по API · ":"✓ Проверено JAMAICA · ")+seen);
    label.title="Цена и наличие мест требуют повторного подтверждения перед оформлением.";
    card.append(label);
    const info=el("div","tourResultMain");
@@ -1510,7 +1516,7 @@ function renderTourPreviewsBody(reset){
      const priceTitle=el("strong","", "Цена на момент проверки на 2 взрослых: ");
      const priceLink=el("a","referenceAmount",
        new Intl.NumberFormat("ru-RU").format(reference)+" ₽");
-     priceLink.href=(isApplicationReference(x)?"application-detail.html?id=":"preview.html?id=")+encodeURIComponent(x.id)+partySuffix;
+     priceLink.href=referenceDetail(x)+encodeURIComponent(x.id)+partySuffix;
      priceLink.setAttribute("aria-label","Посмотреть детали тура и проверить стоимость");
      priceLink.style.textDecoration="underline";priceTitle.append(priceLink);
      priceBox.append(priceTitle);
@@ -1528,7 +1534,7 @@ function renderTourPreviewsBody(reset){
        "Без проверенной цены и подтверждения мест оплата недоступна."));
    }
    const details=el("a","btn btnWhite","Посмотреть тур →");
-   details.href=(isApplicationReference(x)?"application-detail.html?id=":"preview.html?id=")+encodeURIComponent(x.id)+partySuffix;
+   details.href=referenceDetail(x)+encodeURIComponent(x.id)+partySuffix;
    priceBox.append(details);
     if(grouped){
      const g=groupsByKey.get(window.JamaicaCommercial.key(x)),min=window.JamaicaCommercial.minimum(g.rows,r=>partyTwoAdults?referencePrice(r):null);
@@ -1536,7 +1542,7 @@ function renderTourPreviewsBody(reset){
      for(const r of g.rows.slice(0,12)){
       const p=partyTwoAdults?referencePrice(r):null;
       const a=el("a","commercialVariant",r.depart_date+" · "+r.nights+" ноч. · "+r.room+" · "+(p===null?"Цена уточняется":p.toLocaleString("ru-RU")+" ₽"));
-      a.href=(isApplicationReference(r)?"application-detail.html?id=":"preview.html?id=")+encodeURIComponent(r.id)+partySuffix;variants.append(a);
+      a.href=referenceDetail(r)+encodeURIComponent(r.id)+partySuffix;variants.append(a);
      }
      if(g.rows.length>12)variants.append(el("small","","Для остальных вариантов отключите группировку «По отелям»."));
      priceBox.append(variants);
@@ -1779,7 +1785,7 @@ function renderTourPreviewsBody(reset){
        card.append(el("strong","alternativeTourPrice",amount===null?"Стоимость уточняется":
          new Intl.NumberFormat("ru-RU").format(amount)+" ₽ за 2 взрослых на момент проверки"));
        const details=el("a","btn btnWhite","Посмотреть тур →");
-       details.href=(isApplicationReference(candidate)?"application-detail.html?id=":"preview.html?id=")+
+       details.href=referenceDetail(candidate)+
          encodeURIComponent(candidate.id)+partySuffix;
        card.append(details);cards.append(card);
      }
@@ -1999,10 +2005,11 @@ async function refreshCatalog(){
    if(rows.length)previewsLoaded=true;
    sourceFilterOptions();renderTourPreviews(true);
   });
+  const bgFeed=window.JamaicaBgApiReference.load().then(rows=>{bgApiRows=rows;if(rows.length)previewsLoaded=true;sourceFilterOptions();renderTourPreviews(true);});
   const hourlyLoad=loadHourlyCheckedDates().then(()=>renderHourlyCheckedDates());
   const proofReady=loadVisualProofs(false);
   await Promise.all([proofReady,loadTourPreviews(proofReady)]);
-  await secondFeed;
+  await Promise.all([secondFeed,bgFeed]);
   void hourlyLoad;
   sourceFilterOptions();renderTourPreviews(true);
   // Pages can briefly serve different generations of the two files. Retry
@@ -2112,6 +2119,9 @@ setInterval(()=>{
  let changed=refreshSourceCoverage(now);
  const previousApplicationCount=applicationRows.length;
  applicationRows=applicationRows.filter(x=>window.JamaicaApplicationReference.eligible(x,now));
+ const previousBgCount=bgApiRows.length;
+ bgApiRows=bgApiRows.filter(x=>window.JamaicaBgApiReference.eligible(x,now));
+ if(previousBgCount!==bgApiRows.length)changed=true;
  if(previousApplicationCount!==applicationRows.length)changed=true;
  for(const [id,proof] of visualProofs){
   if(now-Date.parse(proof.observed_at_utc)>15*60*1000){
