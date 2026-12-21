@@ -482,19 +482,13 @@ form.addEventListener("submit",e=>{
  openHistoryForSearch();
  requestFreshSearchCatalog();
  const demand=filters();
- if(window.JamaicaDemandSearch&&Travelers.isTwoAdults(demand.rooms)&&demand.origin&&demand.country){
-  window.JamaicaDemandSearch.start(demand,(message,status,count)=>{
-   $("demandSearchStatus").classList.remove("hide");$("demandSearchMessage").textContent=message+(count?" · Справочных карточек: "+count:"");
+ if(window.JamaicaDemandSearch&&Travelers.isTwoAdults(demand.rooms)&&demand.origin){
+  window.JamaicaDemandSearch.start(demand,(message,status,count,coverage)=>{
+   $("demandSearchStatus").classList.remove("hide");$("demandSearchMessage").textContent=message+(count?" · Справочных карточек: "+count:"")+(coverage?" · Выбрано "+coverage.admitted+(coverage.total?" из "+coverage.total:"")+" направлений. Остальные ещё не проверены.":"");
   },rows=>{
    bgApiRows=mergeBgReferenceRows(bgApiRows,rows);previewsLoaded=true;sourceFilterOptions();renderTourPreviews(true);
   });
- }else{
-  window.JamaicaDemandSearch?.cancel();
-  if(Travelers.isTwoAdults(demand.rooms)&&demand.origin&&!demand.country){
-   $("demandSearchStatus").classList.remove("hide");
-   $("demandSearchMessage").textContent="Показаны свежие данные по всем странам. Для запроса новых цен выберите направление.";
-  }else $("demandSearchStatus").classList.add("hide");
- }
+ }else{window.JamaicaDemandSearch?.cancel();$("demandSearchStatus").classList.add("hide");}
 });
 form.addEventListener("input",()=>{window.JamaicaDemandSearch?.cancel();$("demandSearchStatus").classList.add("hide");});
 

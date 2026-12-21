@@ -21,6 +21,9 @@ function harness(responses){
  h=harness([{status:'SEARCH_NOT_RUNNING',results:[]}]);await h.api.start({origin:'Москва',country:'Вьетнам'},h.notify,h.onRows);assert.equal(h.calls.length,1);assert.equal(h.states.at(-1)[0],'SEARCH_NOT_RUNNING');
  h=harness([{status:'QUEUED',job_id:'bad'}]);await h.api.start({origin:'Москва',country:'Вьетнам'},h.notify,h.onRows);assert.equal(h.calls.length,1);
  h=harness([{status:'QUEUED',job_id:id,results:[fresh]}]);const p=h.api.start({origin:'Москва',country:'Вьетнам'},h.notify,h.onRows);h.api.cancel();await p;assert.equal(h.calls.length,1);assert.equal(h.rows.length,0);
- h=harness([]);await h.api.start({origin:'Москва',country:''},h.notify,h.onRows);assert.equal(h.calls.length,0);
- console.log('Demand front-end: 5 scenarios passed');
+ h=harness([{status:'BROAD_RUNNING',job_ids:[id,'b'.repeat(32),'c'.repeat(32),'d'.repeat(32),'e'.repeat(32)],scope_total:13,scope_admitted:5,results:[fresh]},{status:'BROAD_COMPLETE',job_ids:[id,'b'.repeat(32),'c'.repeat(32),'d'.repeat(32),'e'.repeat(32)],scope_admitted:5,results:[fresh]}]);
+ await h.api.start({origin:'Москва',country:''},h.notify,h.onRows);
+ assert.equal(h.calls.length,2);assert(h.calls[1].url.endsWith('/broad/'+[id,'b'.repeat(32),'c'.repeat(32),'d'.repeat(32),'e'.repeat(32)].join(',')));assert.equal(JSON.parse(h.calls[0].body).country,'');assert.equal(h.states.at(-1)[0],'BROAD_COMPLETE');
+ h=harness([]);await h.api.start({origin:'',country:''},h.notify,h.onRows);assert.equal(h.calls.length,0);
+ console.log('Demand front-end: 6 scenarios passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
