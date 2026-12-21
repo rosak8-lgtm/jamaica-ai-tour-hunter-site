@@ -286,7 +286,7 @@
 <script src="./scripts/bg-api-reference.js"></script>
 <script src="./scripts/bg-demand-search.js"></script>
 <script src="./scripts/marketplace-v130.js"></script>
-<script src="./scripts/commercial-v133.js"></script>
+<script src="./scripts/commercial-v133.js?v=2"></script>
 <script>
 (function(){
 "use strict";
@@ -1271,13 +1271,14 @@ function renderCommercialShelves(rows,city,partyTwo,moment){
  if(signature===commercialShelfSignature)return;
  commercialShelfSignature=signature;root.replaceChildren();
  if(!partyTwo)return;
- for(const [name,title,description] of [["near","Ближайшие вылеты","Поездки в ближайшие 7 дней"],["value","Выгодные варианты","Низкие справочные цены по разным странам"],["long","Длительный отдых","Поездки от 10 ночей"]]){
+ for(const [name,title,description] of [["near","Ближайшие вылеты","Поездки в ближайшие 7 дней"],["value","Выгодные варианты","Выгодная справочная цена за ночь с учётом длительности"],["long","Длительный отдых","Поездки от 10 ночей"]]){
   if(!selected[name].length)continue;
   const section=el("section","commercialShelf"),rail=el("div","commercialRail");
   section.append(el("h3","",title),el("p","micro",description+" · за двух взрослых на момент проверки"));
   for(const {row,amount} of selected[name]){
    const card=el("article","commercialTile");
    card.append(previewCardPhoto(row),el("span","countryBadge",row.country),el("strong","",row.hotel),el("span","marketPrice",amount.toLocaleString("ru-RU")+" ₽"),el("small","",row.depart_date.split("-").reverse().join(".")+" · "+row.nights+" ноч."));
+   if(name!=="near"&&Number.isInteger(row.nights)&&row.nights>0)card.append(el("small","",Math.round(amount/row.nights).toLocaleString("ru-RU")+" ₽/ночь за двоих"));
    const link=el("a","btn btnTeal","Посмотреть тур");
    link.href=referenceDetail(row)+encodeURIComponent(row.id);
    card.append(link);rail.append(card);
