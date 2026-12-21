@@ -11,5 +11,12 @@ try{
  calls.length=0;global.fetch=async(url)=>({ok:true,json:async()=>({...feed,refreshed_at_utc:"2020-01-01T00:00:00Z"})});
  assert.equal((await p.load()).length,0);
  console.log("Edge feed: 8 checks passed");
+ const storage=new Map();global.sessionStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+ global.fetch=async()=>({ok:true,json:async()=>feed});
+ assert.equal(p.cached().length,0);assert.equal((await p.load()).length,1);assert.equal(p.cached().length,1);
+ Date.now=()=>now+900001;assert.equal(p.cached().length,0);Date.now=()=>now;
+ global.fetch=async()=>({ok:true,json:async()=>({...feed,source_verified:false,previews:[]})});await p.load();assert.equal(p.cached().length,0);
+ global.sessionStorage={getItem(){throw Error("denied")}};assert.equal(p.cached().length,0);
+ console.log("Session cache: 6 checks passed");
 }finally{Date.now=oldNow;}
 })().catch(e=>{console.error(e);process.exitCode=1});

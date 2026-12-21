@@ -166,8 +166,8 @@
     <option value="date">Сначала ближайшие даты</option>
   </select>
   <label class="favoritesToggle visualProofToggle" for="visualProofOnly">
-   <input id="visualProofOnly" type="checkbox" checked disabled aria-label="Обязательное условие: актуальная проверка тура">
-   <span>✓ Только проверенные варианты</span></label>
+   <input id="visualProofOnly" type="checkbox" checked disabled aria-label="Обязательное условие: свежие данные; справочная цена не подтверждает наличие">
+   <span>✓ Только свежие данные</span></label>
   <label class="favoritesToggle" for="favoritesOnly"><input id="favoritesOnly" type="checkbox" aria-label="Показать только сохранённые туры">
    <span>♡ Избранное <b id="favoritesCount">0</b></span></label>
   <button type="button" class="resultsEdit resultsOtherCountries" id="otherCountries" hidden>Другие страны</button>
@@ -488,7 +488,13 @@ form.addEventListener("submit",e=>{
   },rows=>{
    bgApiRows=mergeBgReferenceRows(bgApiRows,rows);previewsLoaded=true;sourceFilterOptions();renderTourPreviews(true);
   });
- }else{window.JamaicaDemandSearch?.cancel();$("demandSearchStatus").classList.add("hide");}
+ }else{
+  window.JamaicaDemandSearch?.cancel();
+  if(Travelers.isTwoAdults(demand.rooms)&&demand.origin&&!demand.country){
+   $("demandSearchStatus").classList.remove("hide");
+   $("demandSearchMessage").textContent="Показаны свежие данные по всем странам. Для запроса новых цен выберите направление.";
+  }else $("demandSearchStatus").classList.add("hide");
+ }
 });
 form.addEventListener("input",()=>{window.JamaicaDemandSearch?.cancel();$("demandSearchStatus").classList.add("hide");});
 
@@ -615,7 +621,7 @@ function refreshSourceCoverage(now=Date.now()){
 let sourceCoverageFirstExpanded=false;
 let visualProofs=new Map();
 let applicationRows=[];
-let bgApiRows=[];
+let bgApiRows=window.JamaicaBgApiReference.cached();
 function mergeBgReferenceRows(existing,incoming){
  const all=new Map();
  for(const r of [...existing,...incoming]){
@@ -1271,7 +1277,7 @@ function renderCommercialShelves(rows,city,partyTwo,moment){
  if(signature===commercialShelfSignature)return;
  commercialShelfSignature=signature;root.replaceChildren();
  if(!partyTwo)return;
- for(const [name,title,description] of [["near","Ближайшие вылеты","Поездки в ближайшие 7 дней"],["value","Выгодные варианты","Низкие проверенные цены по разным странам"],["long","Длительный отдых","Поездки от 10 ночей"]]){
+ for(const [name,title,description] of [["near","Ближайшие вылеты","Поездки в ближайшие 7 дней"],["value","Выгодные варианты","Низкие справочные цены по разным странам"],["long","Длительный отдых","Поездки от 10 ночей"]]){
   if(!selected[name].length)continue;
   const section=el("section","commercialShelf"),rail=el("div","commercialRail");
   section.append(el("h3","",title),el("p","micro",description+" · за двух взрослых на момент проверки"));
@@ -1308,7 +1314,7 @@ function renderMarketplace(){
  const rows=verifiedRows();
  const groups=window.JamaicaMarketplace.summary(rows,city,row=>partyTwo?referencePrice(row):null,moment);
  renderCommercialShelves(rows,city,partyTwo,moment);
- $("marketOrigin").textContent="Из "+city+" · только недавно проверенные варианты. Цена уточняется перед оформлением.";
+ $("marketOrigin").textContent="Из "+city+" · свежие цены и варианты. Наличие уточняется перед оформлением.";
  const tile=(g,near=false)=>{
   const b=el("button","marketTile");b.type="button";
   b.append(el("strong","",g.country));
@@ -1641,7 +1647,7 @@ function renderTourPreviewsBody(reset){
  "Не удалось загрузить текущие подробные варианты; доступен общий справочник отелей.";
  if(previewsLoaded){
    $("visualProofNotice").textContent=verifiedRows().length?
-     "Показываем недавно проверенные варианты. Цена и наличие мест уточняются перед оформлением.":
+     "Показываем свежие справочные цены и проверенные варианты. Наличие мест уточняется перед оформлением.":
      "Пока нет свежих проверенных вариантов. Непроверенные предложения не показываются.";
  }
  $("searchResultsCount").textContent=previewsLoaded?hotelGroups.length.toLocaleString("ru-RU")+" групп отелей · "+variantTotal.toLocaleString("ru-RU")+" вариантов":"Поиск данных…";
@@ -1869,7 +1875,7 @@ $("previewMore").addEventListener("click",()=>renderTourPreviews(false));
 $("groupHotels").addEventListener("change",()=>renderTourPreviews(true));
 async function loadVisualProofs(render=true){
  visualProofs=await window.JamaicaPublicVisualPolicy.load();
- $("visualProofNotice").textContent="Показываем недавно проверенные варианты. Цена и наличие мест уточняются перед оформлением.";
+ $("visualProofNotice").textContent="Показываем свежие справочные цены и проверенные варианты. Наличие мест уточняется перед оформлением.";
  if(render&&previewsLoaded){
    sourceFilterOptions();
    renderTourPreviews(true);
@@ -2100,6 +2106,7 @@ $("deleteLocalSearch").addEventListener("click",()=>{
  updateSavedSearchControls();
 });
 updateSavedSearchControls();
+if(bgApiRows.length){previewsLoaded=true;sourceFilterOptions();renderTourPreviews(true);}
 refreshCatalog();
 // A late IP hint must never override a customer who has begun searching.
 form.addEventListener("pointerdown",()=>{departureUserInteracted=true;},{once:true});
