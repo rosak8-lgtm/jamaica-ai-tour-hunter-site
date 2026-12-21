@@ -15,12 +15,24 @@ function parse(feed,now=Date.now()){
  return feed.previews.filter(r=>eligible(r,now)&&counts.get(r.id)===1&&Date.parse(r.price_observed_at_utc)<=Date.parse(feed.refreshed_at_utc)+30000);
 }
 const EDGE="https://jamaica-api.zordek555-6c3.workers.dev/api/catalog";
+const SESSION_KEY="jamaica.bg.reference-session.v1";
+function cached(){
+ try{const raw=root.sessionStorage.getItem(SESSION_KEY);return raw&&raw.length<=2000000?parse(JSON.parse(raw)):[];}catch{return [];}
+}
+function remember(feed){
+ const rows=parse(feed);
+ try{
+  if(rows.length){const value=JSON.stringify({schema:SCHEMA,source_verified:true,bookable:false,quote_verified:false,refreshed_at_utc:feed.refreshed_at_utc,previews:rows});if(value.length<=2000000)root.sessionStorage.setItem(SESSION_KEY,value);}
+  else root.sessionStorage.removeItem(SESSION_KEY);
+ }catch{}
+ return rows;
+}
 async function load(){
  try{
-  const res=await fetch(EDGE,{cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(1800)});
-  if(res.ok){const feed=await res.json();if(feed&&feed.schema===SCHEMA&&Array.isArray(feed.previews))return parse(feed);}
+  const res=await fetch(EDGE,{cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(8000)});
+  if(res.ok){const feed=await res.json();if(feed&&feed.schema===SCHEMA&&Array.isArray(feed.previews))return remember(feed);}
  }catch{}
- try{const res=await fetch("./bg-api-reference.json",{cache:"no-store",signal:AbortSignal.timeout(3000)});return res.ok?parse(await res.json()):[];}catch{return [];}
+ try{const res=await fetch("./bg-api-reference.json",{cache:"no-store",signal:AbortSignal.timeout(3000)});return res.ok?remember(await res.json()):[];}catch{return [];}
 }
-root.JamaicaBgApiReference=Object.freeze({eligible,parse,load});
+root.JamaicaBgApiReference=Object.freeze({eligible,parse,load,cached});
 })(globalThis);
