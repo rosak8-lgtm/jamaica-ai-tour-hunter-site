@@ -152,8 +152,9 @@ for(const name of ['hotel.html','preview.html','tour.html','quote.html','checkou
   'Consistent customer pages: '+name);
 }
 
-assert.ok(selectCountries([],'Иркутск',[],'Китай').some(x=>x.value==='Китай'&&x.label==='Китай (нет свежих туров)'),
- 'The selected country must survive an empty current feed');
+assert.ok(selectCountries([],'Иркутск',['Китай'],'Китай').some(x=>x.value==='Китай'&&x.label==='Китай (нет свежих туров)'),
+ 'A registered country remains selectable even without fresh prices');
+assert.equal(selectCountries([],'Иркутск',[],'Китай').length,0,'An unregistered selection must not create a country option');
 assert.ok(page.includes('id="budgetNotice"')&&page.includes('budgetNotice").textContent=budgetMessage'),
  'Traveler must be informed when a budget cannot be applied');
 assert.ok(page.includes('referencePrice(x)!==null&&')&&page.includes('referencePrice(x)<=budget*2'),
