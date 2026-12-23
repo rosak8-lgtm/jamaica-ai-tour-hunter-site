@@ -65,7 +65,8 @@ const css=fs.readFileSync("assets/jamaica-search-ui.css","utf8");
 assert.ok(page.includes('id="quickMonths"')&&
  page.includes('./scripts/month-offer-filters.js')&&
  page.includes('renderMonthShortcuts()')&&
- page.includes('const dates=month?window.JamaicaMonths.range(month):null')&&
+ page.includes('const dates=month?futureMonthRange(month):null')&&
+ page.includes('if(month&&!dates)return;')&&
  page.includes('form.requestSubmit()'),
  "Month choices must be wired to the real search");
 assert.ok(css.includes('.quickMonthChip[aria-pressed="true"]')&&
@@ -75,3 +76,28 @@ assert.ok(page.includes('id="observedMonthChoices"')&&page.includes('months.filt
  page.includes('Это фильтр каталога, не заявка оператору')&&page.includes('dateOptions.length.toLocaleString("ru-RU")'));
 console.log("JAMAICA_REAL_PUBLISHED_MONTH_SHORTCUTS_PASS");
 console.log("JAMAICA_V101_OBSERVED_CALENDAR_PASS");
+
+ // Reproduce a customer selecting dates earlier than today's UTC date.
+ const start=page.indexOf("// Keep the date inputs aligned"),end=page.indexOf("const directHotelSearch=",start);
+ assert.ok(start>=0&&end>start);
+ let clock="2026-12-23T13:58:18Z";
+ class FixedDate extends Date{constructor(...args){super(...(args.length?args:[clock]))}}
+ const inputs={dateFrom:{value:"",min:"",addEventListener(){}},dateTo:{value:"",min:"",addEventListener(){}},searchDateNotice:{textContent:""}};
+ const datesCtx=vm.createContext({window:ctx.window,Date:FixedDate,$:id=>inputs[id]});
+ vm.runInContext(page.slice(start,end),datesCtx);
+ const evaluate=source=>vm.runInContext(source,datesCtx);
+ assert.equal(inputs.dateFrom.min,"2026-12-23");
+ assert.equal(inputs.dateTo.min,"2026-12-23");
+ inputs.dateFrom.value="2026-12-11";inputs.dateTo.value="2026-12-23";
+ assert.equal(evaluate("refreshDateBounds()"),false);
+ assert.match(inputs.searchDateNotice.textContent,/Прошедшие даты/);
+ assert.equal(evaluate('JSON.stringify(futureMonthRange("2026-12"))'),'{"from":"2026-12-23","to":"2026-12-31"}');
+ assert.equal(evaluate('activeSearchMonth("2026-12-23","2026-12-31")'),"2026-12");
+ assert.equal(evaluate('futureMonthRange("2026-11")'),null);
+ assert.equal(evaluate('JSON.stringify(futureMonthRange("2027-01"))'),'{"from":"2027-01-01","to":"2027-01-31"}');
+ inputs.dateFrom.value="2027-01-20";inputs.dateTo.value="2027-01-10";assert.equal(evaluate("refreshDateBounds()"),false);
+ inputs.dateFrom.value="2027-01-10";inputs.dateTo.value="2027-01-20";assert.equal(evaluate("refreshDateBounds()"),true);assert.equal(inputs.dateTo.min,"2027-01-10");
+ inputs.dateFrom.value="";inputs.dateTo.value="";assert.equal(evaluate("refreshDateBounds()"),true);
+ clock="2026-12-24T00:00:01Z";inputs.dateFrom.value="2026-12-23";assert.equal(evaluate("refreshDateBounds()"),false);
+ assert.match(page,/const datesValid=refreshDateBounds\(\);\s*if\(!datesValid\|\|!travelerUI.commit\(\)\|\|!form.reportValidity\(\)\)/);
+ console.log("JAMAICA_EXPIRED_DATE_ADMISSION_GUARD_PASS");
