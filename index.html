@@ -470,7 +470,14 @@ $("departure").addEventListener("change",()=>{
 
  $("destination").value="";
  sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";
- form.requestSubmit();
+ // Browsing a different departure city is not consent to an all-country
+ // live search. Refresh the existing public catalog without queue admission.
+ window.JamaicaDemandSearch?.cancel();
+ $("demandSearchStatus").classList.add("hide");
+ sourceFilterOptions();runSearch(false);
+ if(typeof window.jamaicaUpdateHotels==="function")window.jamaicaUpdateHotels();
+ if(typeof window.jamaicaUpdatePreviews==="function")window.jamaicaUpdatePreviews();
+ requestFreshSearchCatalog();
 });
 form.addEventListener("submit",e=>{
  departureUserInteracted=true;
