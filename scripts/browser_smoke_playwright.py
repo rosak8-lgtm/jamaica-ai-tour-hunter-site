@@ -81,6 +81,15 @@ def main():
             for r in test_rows]
     }
     empty_proofs={**fixture_proofs,"entries":[]}
+    # Registry fixtures distinguish available directions from current offers.
+    scope_countries=sorted(set(counts)|{"Таиланд","Мальдивы"})
+    scope_fixture={"status":"SCOPES_READY","scope_policy":"v3.3-origin-countries",
+                   "observed_at_utc":fixture_checked_at,"provider_requests":0,
+                   "origins":[{"origin":"Иркутск","countries":scope_countries},
+                              {"origin":"Москва","countries":["Индия"]}]}
+    def serve_scope(route):
+        route.fulfill(status=200,headers={"Access-Control-Allow-Origin":"*"},
+                      content_type="application/json",body=json.dumps(scope_fixture,ensure_ascii=False))
 
     handler=functools.partial(QuietHandler,directory=str(ROOT))
     server=http.server.ThreadingHTTPServer(("127.0.0.1",0),handler)
@@ -123,6 +132,7 @@ def main():
                 finally:
                     recovery.close()
                 page=browser.new_page(viewport={"width":1365,"height":900})
+                page.route("**/api/scopes",serve_scope)
                 page.route("**/departure-geo-config.json",lambda route:route.fulfill(status=200,content_type="application/json",body='{"schema":"jamaica.departure-geo-config.v1","enabled":false,"endpoint":""}'))
                 # Keep image-load tests deterministic: external photos stay on their
                 # licensed origin in production, but CI serves only a valid pixel.
@@ -197,6 +207,7 @@ def main():
                         picker_page.close()
                 # Independent local-only history fixture: no live proof, no offers.
                 historical=browser.new_page(viewport={"width":390,"height":844})
+                historical.route("**/api/scopes",serve_scope)
                 try:
                     moment=datetime.now(timezone.utc)
                     future=(moment.date()+timedelta(days=14)).isoformat()
@@ -407,8 +418,9 @@ def main():
                 ensure(page.locator("#previewCards").bounding_box()["y"] <
                        page.locator("#sourceDetails").bounding_box()["y"],
                        "REAL_TOUR_CARDS_MUST_APPEAR_BEFORE_TECHNICAL_DETAILS")
-                ensure(page.locator("#countryDatalist option").count()>=251,
-                       "FULL_COUNTRY_SEARCH_MUST_STAY_AVAILABLE")
+                page.wait_for_function("()=>document.querySelector('#countryScopeNotice').textContent.includes('направлений из выбранного города')")
+                ensure(set(page.locator("#countryDatalist option").evaluate_all("(nodes)=>nodes.map(n=>n.value)"))==set(scope_countries),
+                       "SEARCH_COUNTRIES_MUST_MATCH_ORIGIN_DIRECTORY")
                 page.locator("#hotelDirectoryDisclosure summary").click()
                 page.locator("#hotelGuideCards .destination").first.wait_for(timeout=25000)
                 ensure(page.locator("#hotelDirectoryDisclosure").get_attribute("open") is not None,
@@ -869,8 +881,8 @@ def main():
                        "UNVERIFIED_MULTI_ROOM_QUOTE_MUST_NOT_ENABLE_PAYMENT")
                 print("MULTI_ROOM_CHILD_AGES_FULL_PATH_PASS")
 
-                # All reference destinations remain selectable even when the
-                # official supplier publishes no validated Irkutsk tour.
+                # Registered countries remain searchable without fresh prices.
+                # Unregistered countries must not be injected into the form list.
                 page.goto(base,wait_until="domcontentloaded")
                 page.locator("#previewCards article.offerCard").first.wait_for(timeout=25000)
                 ensure(page.locator("#destinations").count()==0,
@@ -878,8 +890,15 @@ def main():
                 ensure(page.locator("#destinationGrid").count()==0,
                        "EMPTY_COUNTRY_CARDS_SHOULD_NOT_OCCUPY_PAGE")
                 options=page.locator("#countryDatalist option")
-                ensure(options.count()>=251,
-                       "ALL_251_COUNTRIES_MUST_REMAIN_SEARCHABLE")
+                page.wait_for_function("()=>document.querySelector('#countryScopeNotice').textContent.includes('направлений из выбранного города')")
+                ensure(set(options.evaluate_all("(nodes)=>nodes.map(n=>n.value)"))==set(scope_countries),
+                       "ORIGIN_DIRECTORY_CHOICES_MISMATCH")
+                ensure("Неподключенное направление" not in options.evaluate_all("(nodes)=>nodes.map(n=>n.value)"),
+                       "UNREGISTERED_COUNTRY_IN_CHOICES")
+                page.locator("#destination").fill("Неподключенное направление")
+                page.locator('#tourSearchForm button[type="submit"]').click()
+                ensure("не подключено" in page.locator("#countryScopeNotice").inner_text(),
+                       "UNREGISTERED_COUNTRY_NOT_REJECTED")
                 page.locator("#destination").fill("Мальдивы")
                 page.locator('#tourSearchForm button[type="submit"]').click()
                 ensure(page.locator("#destination").input_value()=="Мальдивы",
@@ -891,7 +910,7 @@ def main():
                     ensure("Пока нет свежих подтверждений по выбранным параметрам" in page.locator("#searchProgress").inner_text()
                            and "Показываем только актуальные проверенные варианты" in page.locator("#searchProgress").inner_text(),
                            "UNAVAILABLE_COUNTRY_NOT_EXPLAINED")
-                print("FULL_COUNTRY_DIRECTORY_SEARCH_IN_RESULTS=PASS")
+                print("ORIGIN_SCOPED_COUNTRY_DIRECTORY_SEARCH_IN_RESULTS=PASS")
 
                 # Tour results are visible first; the old "0 confirmed bookings"
                 # block cannot be mistaken for zero search matches.

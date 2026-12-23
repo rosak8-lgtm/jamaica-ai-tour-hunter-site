@@ -92,7 +92,8 @@ assert.equal(countryChoices.length,4);
 assert.equal(countryChoices[0].label,'Таиланд (2)');
 assert.equal(countryChoices.find(x=>x.value==='Китай').label,'Китай (нет свежих туров)');
 assert.equal(countryChoices.find(x=>x.value==='Турция').label,'Турция (нет свежих туров)');
-assert.equal(selectCountries([],'Иркутск',['Китай'],'Турция').length,2);
+assert.equal(selectCountries([],'Иркутск',['Китай'],'Турция').length,1);
+assert.equal(selectCountries(cityRows,'Иркутск',['Китай'],'Таиланд').some(x=>x.value==='Таиланд'),false,'The selector cannot inject a country outside the supplied city directory');
 assert.equal(selectCountries(cityRows,'Санкт-Петербург',['Таиланд','Турция'],'')[0].label,'Турция (1)');
 const elsewhere=otherCities(cityRows,'Иркутск',new Set(['Иркутск','Санкт-Петербург','Новосибирск']));
 assert.equal(elsewhere.length,2);
@@ -151,8 +152,9 @@ for(const name of ['hotel.html','preview.html','tour.html','quote.html','checkou
   'Consistent customer pages: '+name);
 }
 
-assert.ok(selectCountries([],'Иркутск',[],'Китай').some(x=>x.value==='Китай'&&x.label==='Китай (нет свежих туров)'),
- 'The selected country must survive an empty current feed');
+assert.ok(selectCountries([],'Иркутск',['Китай'],'Китай').some(x=>x.value==='Китай'&&x.label==='Китай (нет свежих туров)'),
+ 'A registered country remains selectable even without fresh prices');
+assert.equal(selectCountries([],'Иркутск',[],'Китай').length,0,'An unregistered selection must not create a country option');
 assert.ok(page.includes('id="budgetNotice"')&&page.includes('budgetNotice").textContent=budgetMessage'),
  'Traveler must be informed when a budget cannot be applied');
 assert.ok(page.includes('referencePrice(x)!==null&&')&&page.includes('referencePrice(x)<=budget*2'),
@@ -191,7 +193,7 @@ assert.equal(countries.filter(c=>c.i).length,13);
 assert.deepEqual(countries.slice(0,3).map(c=>c.n),['Таиланд','Китай','Вьетнам']);
 assert.equal(new Set(countries.map(c=>c.n)).size,251);
 
-assert.ok(page.includes("...countries.map(c=>c.n)"),"All directory countries selectable in sidebar");
+assert.ok(page.includes("const searchNames=availableCountryNames(rows,origin)")&& !page.includes("...countries.map(c=>c.n)"),"The sidebar uses the current city directory, not all global countries");
 assert.ok(page.includes("agencySearchContact")&&page.includes("tel:+79025695094")&&page.includes("mailto:jamaica.ta@mail.ru"),"Owner contact available on zero results");
 // S47: owner-only email draft, explicit action and safe query encoding.
 const s47Context={};
@@ -239,8 +241,33 @@ assert.ok(page.includes('Месяцы, по которым выполнен по
 assert.ok(!page.includes('id="destinations"'),'Do not put 251 empty country cards between search and real tours');
 assert.ok(!page.includes('id="destinationGrid"'),'Country-card wall must be absent');
 assert.ok(!page.includes('id="allCountrySelector"'),'Avoid redundant full country selector in results');
-assert.ok(page.includes('for(const c of sorted){const e=document.createElement("option");e.value=c.n;datalist.append(e);}' ),
-          'All 251 countries must still be available in search datalist');
+assert.ok(!page.includes('for(const c of sorted){const e=document.createElement("option");e.value=c.n;datalist.append(e);}')&&
+ page.includes('const searchNames=availableCountryNames(rows,origin)')&&page.includes('/api/scopes'),
+ 'The global country directory is not a list of currently searchable departures');
+const scopeStart=page.indexOf('const datalist=$("countryDatalist");');
+const scopeEnd=page.indexOf('let activeOffers=',scopeStart);
+assert.ok(scopeStart>=0&&scopeEnd>scopeStart);
+const dateStamp=new Date().toISOString();
+const scopeInputs={countryDatalist:{replaceChildren(...v){this.options=v}},countryScopeNotice:{textContent:""},destination:{value:"",focus(){}}};
+const scopeCtx=vm.createContext({window:countryUI.window,$:id=>scopeInputs[id],document:{createElement:()=>({})}});
+vm.runInContext(page.slice(scopeStart,scopeEnd),scopeCtx);
+scopeCtx.fixture={status:"SCOPES_READY",observed_at_utc:dateStamp,provider_requests:0,origins:[{origin:"Иркутск",countries:["Вьетнам","Таиланд"]},{origin:"Москва",countries:["Индия"]}]};
+scopeCtx.rows=[{origin:"Иркутск",country:"Турция"},{origin:"Сочи",country:"Китай"}];
+vm.runInContext('const parsed=parseScopeDirectory(fixture);scopeDirectory=parsed.grouped;scopeObserved=parsed.observed;',scopeCtx);
+const countryList=(expr)=>Array.from(vm.runInContext(expr,scopeCtx));
+assert.deepEqual(countryList('availableCountryNames(rows,"Иркутск")').sort(),["Вьетнам","Таиланд","Турция"]);
+assert.deepEqual(countryList('availableCountryNames(rows,"Москва")'),["Индия"]);
+assert.deepEqual(countryList('availableCountryNames(rows,"Хабаровск")'),[]);
+assert.equal(vm.runInContext('allowedSearchCountry(rows,"Иркутск","Япония")',scopeCtx),false);
+assert.equal(vm.runInContext('allowedSearchCountry(rows,"Иркутск","Вьетнам")',scopeCtx),true);
+assert.equal(vm.runInContext('canRequestCountry("Иркутск","Турция")',scopeCtx),false);
+assert.equal(vm.runInContext('canRequestCountry("Иркутск","Вьетнам")',scopeCtx),true);
+vm.runInContext('refreshCountryChoices(rows,"Москва")',scopeCtx);
+assert.deepEqual(scopeInputs.countryDatalist.options.map(x=>x.value),["Индия"]);
+vm.runInContext('scopeObserved=Date.now()-86400001',scopeCtx);
+assert.deepEqual(countryList('availableCountryNames(rows,"Иркутск")'),["Турция"]);
+assert.equal(vm.runInContext('parseScopeDirectory({...fixture,provider_requests:1})',scopeCtx),null);
+console.log("JAMAICA_ORIGIN_SCOPED_COUNTRY_DIRECTORY_PASS");
 assert.ok(page.indexOf('id="offers"')>page.indexOf('id="tourSearchForm"'),
           'Search results should directly follow the compact search');
 assert.ok(page.indexOf('id="offers"')<page.indexOf('id="hotels"'),
