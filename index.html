@@ -83,8 +83,8 @@
   <div class="fields fieldsMain">
    <div class="field wide"><label for="departure">Город вылета</label><!-- City names from official BG_FLTX registry, 2026-11-24; search scope, not offers. --><select id="departure" name="departure" required aria-describedby="departureStatus"><option value="Иркутск" selected>Иркутск</option><option value="Абакан">Абакан</option><option value="Анадырь">Анадырь</option><option value="Архангельск">Архангельск</option><option value="Астрахань">Астрахань</option><option value="Барнаул">Барнаул</option><option value="Благовещенск">Благовещенск</option><option value="Владивосток">Владивосток</option><option value="Владикавказ">Владикавказ</option><option value="Волгоград">Волгоград</option><option value="Геленджик">Геленджик</option><option value="Горно-Алтайск">Горно-Алтайск</option><option value="Грозный">Грозный</option><option value="Екатеринбург">Екатеринбург</option><option value="Ижевск">Ижевск</option><option value="Казань">Казань</option><option value="Калининград">Калининград</option><option value="Кемерово">Кемерово</option><option value="Киров">Киров</option><option value="Кировск">Кировск</option><option value="Краснодар">Краснодар</option><option value="Красноярск">Красноярск</option><option value="Магадан">Магадан</option><option value="Магнитогорск">Магнитогорск</option><option value="Махачкала">Махачкала</option><option value="Минеральные Воды">Минеральные Воды</option><option value="Москва">Москва</option><option value="Мурманск">Мурманск</option><option value="Нальчик">Нальчик</option><option value="Нижневартовск">Нижневартовск</option><option value="Нижнекамск">Нижнекамск</option><option value="Нижний Новгород">Нижний Новгород</option><option value="Новокузнецк">Новокузнецк</option><option value="Новосибирск">Новосибирск</option><option value="Омск">Омск</option><option value="Оренбург">Оренбург</option><option value="Орск">Орск</option><option value="Пенза">Пенза</option><option value="Пермь">Пермь</option><option value="Петропавловск - Камчатский">Петропавловск - Камчатский</option><option value="Самара">Самара</option><option value="Санкт-Петербург">Санкт-Петербург</option><option value="Саранск">Саранск</option><option value="Саратов">Саратов</option><option value="Сочи">Сочи</option><option value="Ставрополь">Ставрополь</option><option value="Сургут">Сургут</option><option value="Сыктывкар">Сыктывкар</option><option value="Томск">Томск</option><option value="Тюмень">Тюмень</option><option value="Улан-удэ">Улан-удэ</option><option value="Ульяновск">Ульяновск</option><option value="Уфа">Уфа</option><option value="Хабаровск">Хабаровск</option><option value="Ханты-Мансийск">Ханты-Мансийск</option><option value="Чебоксары">Чебоксары</option><option value="Челябинск">Челябинск</option><option value="Элиста">Элиста</option><option value="Южно-Сахалинск">Южно-Сахалинск</option><option value="Якутск">Якутск</option></select><small id="departureStatus" class="micro" aria-live="polite">Проверяем текущие предложения из выбранного города.</small><small id="departureGeoStatus" class="micro" aria-live="polite">Город можно изменить вручную.</small></div>
    <div class="field wide"><label for="destination">Страна / направление</label><input id="destination" name="destination" list="countryDatalist" placeholder="Все страны" maxlength="90" autocomplete="off"><datalist id="countryDatalist"></datalist></div>
-   <div class="field short"><label for="dateFrom">Вылет с</label><input id="dateFrom" name="dateFrom" type="date"></div>
-   <div class="field short"><label for="dateTo">Вылет до</label><input id="dateTo" name="dateTo" type="date"></div>
+   <div class="field short"><label for="dateFrom">Вылет с</label><input id="dateFrom" name="dateFrom" type="date" aria-describedby="searchDateNotice"><small id="searchDateNotice" class="micro" aria-live="polite"></small></div>
+   <div class="field short"><label for="dateTo">Вылет до</label><input id="dateTo" name="dateTo" type="date" aria-describedby="searchDateNotice"></div>
    <div class="field short"><label id="nightsLabel">Ночей</label><details class="nightPicker" id="nightPicker"><summary aria-labelledby="nightsLabel nightsSummary"><span id="nightsSummary">Любая длительность</span></summary><div class="nightPanel"><p>Выберите несколько вариантов. Число под ночами — свежие варианты по городу, стране и датам; тире — пока не найдены.</p><div id="nightChoices" class="nightChoices" role="group" aria-label="Количество ночей"></div><div class="nightActions"><button type="button" id="nightsClear">Сбросить</button><button type="button" id="nightsDone">Готово</button></div></div></details><select id="nights" name="nights" multiple hidden aria-hidden="true" tabindex="-1"><option value="0" selected>Любая длительность</option></select></div>
    <div class="field short"><label for="adults">Взрослых · номер 1</label><input id="adults" name="adults" type="number" min="1" max="12" value="2" required></div>
    <div class="field short"><label for="kids">Детей · номер 1</label><input id="kids" name="kids" type="number" min="0" max="10" value="0" required></div>
@@ -370,9 +370,28 @@ for(const id of ["nightPicker","filterNightPicker"]){
   syncNightPickers();
  });
 }
-$("dateFrom").addEventListener("change",()=>{
- $("dateTo").min=$("dateFrom").value;
-});
+// Keep the date inputs aligned with the API's UTC date boundary.
+function searchToday(){return new Date().toISOString().slice(0,10);}
+function refreshDateBounds(){
+ const today=searchToday(),from=$("dateFrom"),to=$("dateTo");
+ from.min=today;to.min=from.value>today?from.value:today;
+ const expired=Boolean(from.value&&from.value<today||to.value&&to.value<today);
+ const reversed=Boolean(from.value&&to.value&&from.value>to.value);
+ $("searchDateNotice").textContent=expired?"Прошедшие даты недоступны. Выберите дату не раньше "+today.split("-").reverse().join(".")+".":reversed?"Дата окончания должна быть не раньше даты начала.":"";
+ return !expired&&!reversed;
+}
+function futureMonthRange(month){
+ const range=window.JamaicaMonths.range(month),today=searchToday();
+ return !range||range.to<today?null:{from:range.from<today?today:range.from,to:range.to};
+}
+function activeSearchMonth(from,to){
+ const month=from.slice(0,7),range=futureMonthRange(month);
+ return range&&range.from===from&&range.to===to?month:null;
+}
+for(const id of ["dateFrom","dateTo"]){
+ for(const event of ["input","change","focus","invalid"])$(id).addEventListener(event,refreshDateBounds);
+}
+refreshDateBounds();
 const directHotelSearch=new URLSearchParams(location.search);
 if(directHotelSearch.has("hotel")||directHotelSearch.has("country")){
  const country=directHotelSearch.get("country")||"";
@@ -482,7 +501,8 @@ $("departure").addEventListener("change",()=>{
 form.addEventListener("submit",e=>{
  departureUserInteracted=true;
  e.preventDefault();
- if(!travelerUI.commit()||!form.reportValidity())return;
+ const datesValid=refreshDateBounds();
+ if(!datesValid||!travelerUI.commit()||!form.reportValidity()){window.JamaicaDemandSearch?.cancel();return;}
  sourceFilterOptions();runSearch(true);
  if(typeof window.jamaicaUpdateHotels==="function")window.jamaicaUpdateHotels();
  if(typeof window.jamaicaUpdatePreviews==="function")window.jamaicaUpdatePreviews();
@@ -491,6 +511,8 @@ form.addEventListener("submit",e=>{
  const demand=filters();
  if(window.JamaicaDemandSearch&&Travelers.isTwoAdults(demand.rooms)&&demand.origin){
   window.JamaicaDemandSearch.start(demand,(message,status,count,coverage)=>{
+   if(status==="INVALID_QUERY")message="Проверьте параметры поиска: город, направление, даты и число ночей.";
+   if(status==="CACHE_UNAVAILABLE")message="Шлюз временно недоступен. Уже показанные предложения сохранены.";
    $("demandSearchStatus").classList.remove("hide");$("demandSearchMessage").textContent=message+(count?" · Справочных карточек: "+count:"")+(coverage?" · Выбрано "+coverage.admitted+(coverage.total?" из "+coverage.total:"")+" направлений. Остальные ещё не проверены.":"");
   },rows=>{
    bgApiRows=mergeBgReferenceRows(bgApiRows,rows);previewsLoaded=true;sourceFilterOptions();renderTourPreviews(true);
@@ -1004,7 +1026,7 @@ function interleaveCountries(rows){
 let quickCountriesExpanded=false;
 function resetCatalogRestrictions(country="",range=null,submit=true){
  $("destination").value=country;sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";
- $("dateFrom").value=range?.from||"";$("dateTo").value=range?.to||"";$("dateTo").min=range?.from||"";
+ $("dateFrom").value=range?.from||"";$("dateTo").value=range?.to||"";refreshDateBounds();
  selectedNights.clear();
  $("hotelSearch").value="";$("budget").value="";$("favoritesOnly").checked=false;
  syncNightPickers();sourceFilterOptions();if(submit)form.requestSubmit();
@@ -1049,7 +1071,7 @@ function renderMonthShortcuts(){
  const origin=$("departure").value.trim(),country=$("destination").value.trim();
  const counts=window.JamaicaMonths.monthsFor(verifiedRows(),{
    origin,country,today:new Date().toISOString().slice(0,10)});
- const active=window.JamaicaMonths.activeMonth(
+ const active=activeSearchMonth(
    $("dateFrom").value,$("dateTo").value);
  const allDates=!$("dateFrom").value&&!$("dateTo").value;
  const buttons=document.createDocumentFragment();
@@ -1058,10 +1080,11 @@ function renderMonthShortcuts(){
   button.type="button";
   button.setAttribute("aria-pressed",String(month?month===active:allDates));
   button.addEventListener("click",()=>{
-   const dates=month?window.JamaicaMonths.range(month):null;
+   const dates=month?futureMonthRange(month):null;
+   if(month&&!dates)return;
    $("dateFrom").value=dates?dates.from:"";
    $("dateTo").value=dates?dates.to:"";
-   $("dateTo").min=dates?dates.from:"";
+   refreshDateBounds();
    form.requestSubmit();
   });
   buttons.append(button);
@@ -1110,7 +1133,7 @@ function renderSourceScanCoverage(){
  const today=new Date().toISOString().slice(0,10);
  const months=window.JamaicaMonths.observedMonthsFor(countries,{origin,country:selected,today});
  const fresh=window.JamaicaMonths.monthsFor(verifiedRows(),{origin,country:selected,today});
- const active=window.JamaicaMonths.activeMonth($("dateFrom").value,$("dateTo").value);
+ const active=activeSearchMonth($("dateFrom").value,$("dateTo").value);
  const notFresh=months.filter(month=>!fresh.has(month));
  const monthButtons=document.createDocumentFragment();
  for(const month of notFresh){
@@ -1122,7 +1145,8 @@ function renderSourceScanCoverage(){
    button.type="button";
    button.setAttribute("aria-pressed",String(month===active));
    button.addEventListener("click",()=>{
-     $("dateFrom").value=period.from;$("dateTo").value=period.to;$("dateTo").min=period.from;
+     const dates=futureMonthRange(month);if(!dates)return;
+     $("dateFrom").value=dates.from;$("dateTo").value=dates.to;refreshDateBounds();
      form.requestSubmit();
    });
    monthButtons.append(button);
@@ -1143,7 +1167,7 @@ function renderSourceScanCoverage(){
    picker.addEventListener("change",()=>{
     const d=dates.find(x=>x.date===picker.value);
     if(!d)return;
-    $("dateFrom").value=d.date;$("dateTo").value=d.date;$("dateTo").min=d.date;
+    $("dateFrom").value=d.date;$("dateTo").value=d.date;refreshDateBounds();
     selectedNights.clear();for(const n of d.nights)selectedNights.add(n);
     syncNightPickers();form.requestSubmit();
    });
@@ -1181,7 +1205,7 @@ function renderHourlyCheckedDates(){
   button.addEventListener("click",()=>{
    if(!window.JamaicaSearchRecovery.hourlyDateGroups({schema:"jamaica.recent-checked-dates.v1",classification:"HISTORICAL_SEARCH_ONLY_NOT_OFFERS",groups:[g]}).length){renderHourlyCheckedDates();return;}
    $("destination").value=g.country;sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";
-   $("dateFrom").value=g.date;$("dateTo").value=g.date;$("dateTo").min=g.date;
+   $("dateFrom").value=g.date;$("dateTo").value=g.date;refreshDateBounds();
    selectedNights.clear();selectedNights.add(g.nights);syncNightPickers();
    form.requestSubmit();
    $("historicalHotels").open=true;void loadHistoricalHotels();
@@ -1242,7 +1266,7 @@ function renderHistoricalHotels(reset=false){
   button.addEventListener("click",()=>{
    if(!window.JamaicaSearchRecovery.historicalHotels({schema:"jamaica.recent-checked-hotels.v1",classification:"HISTORICAL_HOTELS_NOT_OFFERS",rows:[r]},{}).length){renderHistoricalHotels();return;}
    $("destination").value=r.country;sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";
-   $("dateFrom").value=r.date;$("dateTo").value=r.date;$("dateTo").min=r.date;
+   $("dateFrom").value=r.date;$("dateTo").value=r.date;refreshDateBounds();
    $("hotelSearch").value=r.hotel;selectedNights.clear();selectedNights.add(r.nights);syncNightPickers();
    form.requestSubmit();
   });
@@ -1301,13 +1325,13 @@ function renderPriceCalendar(rows,partyTwo){
  if(data.length){
   const all=el("button","commercialDate","Все найденные даты");all.type="button";
   all.setAttribute("aria-pressed",String(!from&&!to));
-  all.addEventListener("click",()=>{$("dateFrom").value="";$("dateTo").value="";$("dateTo").min="";form.requestSubmit();});target.append(all);
+  all.addEventListener("click",()=>{$("dateFrom").value="";$("dateTo").value="";refreshDateBounds();form.requestSubmit();});target.append(all);
  }
  for(const d of data){
   const b=el("button","commercialDate");b.type="button";
   b.setAttribute("aria-pressed",String(d.date===from&&d.date===to));
   b.append(el("strong","",d.date.split("-").reverse().join(".")),el("span","",d.min===null?"Цена уточняется":d.min.toLocaleString("ru-RU")+" ₽"),el("small","",d.hotels+" групп · "+d.count+" вар."),el("small","","Ночей: "+d.nights.join(", ")));
-  b.addEventListener("click",()=>{$("dateFrom").value=d.date;$("dateTo").value=d.date;$("dateTo").min=d.date;form.requestSubmit();});
+  b.addEventListener("click",()=>{$("dateFrom").value=d.date;$("dateTo").value=d.date;refreshDateBounds();form.requestSubmit();});
   target.append(b);
  }
 }
@@ -1424,7 +1448,7 @@ function renderTourPreviewsBody(reset){
      (changes.length?" · "+changes.join(", "):""));
    control.type="button";
    control.addEventListener("click",()=>{
-     $("dateFrom").value=opt.date;$("dateTo").value=opt.date;$("dateTo").min=opt.date;
+     $("dateFrom").value=opt.date;$("dateTo").value=opt.date;refreshDateBounds();
      if(opt.changeNights){selectedNights.clear();for(const n of opt.nights)selectedNights.add(n);syncNightPickers();}
      form.requestSubmit();
    });
@@ -1458,7 +1482,7 @@ function renderTourPreviewsBody(reset){
    control.type="button";
    control.addEventListener("click",()=>{
      $("destination").value=opt.country;sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";
-     $("dateFrom").value=opt.date;$("dateTo").value=opt.date;$("dateTo").min=opt.date;
+     $("dateFrom").value=opt.date;$("dateTo").value=opt.date;refreshDateBounds();
      if(opt.changeNights){selectedNights.clear();for(const n of opt.nights)selectedNights.add(n);syncNightPickers();}
      form.requestSubmit();
    });
@@ -1677,7 +1701,7 @@ function renderTourPreviewsBody(reset){
      const b=el("button","btn btnWhite",labels[a.key]+" ("+a.count+")");b.type="button";
      b.addEventListener("click",()=>{
        if(a.key==="nights"||a.key==="both"){selectedNights.clear();syncNightPickers();}
-       if(a.key==="dates"||a.key==="both"){$("dateFrom").value="";$("dateTo").value="";$("dateTo").min="";}
+       if(a.key==="dates"||a.key==="both"){$("dateFrom").value="";$("dateTo").value="";refreshDateBounds();}
        if(a.key==="countries"){$("destination").value="";sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";}
        form.requestSubmit();
      });actions.append(b);
@@ -1689,7 +1713,7 @@ function renderTourPreviewsBody(reset){
      const b=el("button","btn btnWhite",label);b.type="button";
      b.classList.add("exactDepartureAlternative");
      b.addEventListener("click",()=>{
-       $("dateFrom").value=dep.date;$("dateTo").value=dep.date;$("dateTo").min=dep.date;
+       $("dateFrom").value=dep.date;$("dateTo").value=dep.date;refreshDateBounds();
        if($("destination").value!==dep.country){$("destination").value=dep.country;sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";}
        form.requestSubmit();
      });actions.append(b);
@@ -1723,7 +1747,7 @@ function renderTourPreviewsBody(reset){
          $("departureGeoStatus").textContent="Город выбран вами.";
          try{window.JamaicaDepartureGeo.remember(localStorage,opt.origin,[...$("departure").options].map(o=>o.value));}catch{}
          if(opt.changeCountry){$("destination").value=opt.country;sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";}
-         $("dateFrom").value=opt.date;$("dateTo").value=opt.date;$("dateTo").min=opt.date;
+         $("dateFrom").value=opt.date;$("dateTo").value=opt.date;refreshDateBounds();
          if(opt.changeNights){selectedNights.clear();for(const n of opt.nights)selectedNights.add(n);syncNightPickers();}
          sourceFilterOptions();form.requestSubmit();
        });
@@ -2094,7 +2118,7 @@ $("restoreLocalSearch").addEventListener("click",()=>{
  departureUserInteracted=true;
  $("departure").value=q.origin;$("departureGeoStatus").textContent="Город выбран вами.";
  $("destination").value=q.country;
- $("dateFrom").value=q.date;$("dateTo").min=q.date;$("dateTo").value=q.dateTo;
+ $("dateFrom").value=q.date;$("dateTo").value=q.dateTo;refreshDateBounds();
  selectedNights.clear();for(const n of q.nights)selectedNights.add(n);
  $("hotelSearch").value=q.hotel;$("budget").value=q.budget?String(q.budget):"";
  sidebarResort.value="";lastFilterCountry="";$("favoritesOnly").checked=false;
