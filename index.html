@@ -82,7 +82,7 @@
  <form id="tourSearchForm">
   <div class="fields fieldsMain">
    <div class="field wide"><label for="departure">Город вылета</label><!-- City names from official BG_FLTX registry, 2026-11-24; search scope, not offers. --><select id="departure" name="departure" required aria-describedby="departureStatus"><option value="Иркутск" selected>Иркутск</option><option value="Абакан">Абакан</option><option value="Анадырь">Анадырь</option><option value="Архангельск">Архангельск</option><option value="Астрахань">Астрахань</option><option value="Барнаул">Барнаул</option><option value="Благовещенск">Благовещенск</option><option value="Владивосток">Владивосток</option><option value="Владикавказ">Владикавказ</option><option value="Волгоград">Волгоград</option><option value="Геленджик">Геленджик</option><option value="Горно-Алтайск">Горно-Алтайск</option><option value="Грозный">Грозный</option><option value="Екатеринбург">Екатеринбург</option><option value="Ижевск">Ижевск</option><option value="Казань">Казань</option><option value="Калининград">Калининград</option><option value="Кемерово">Кемерово</option><option value="Киров">Киров</option><option value="Кировск">Кировск</option><option value="Краснодар">Краснодар</option><option value="Красноярск">Красноярск</option><option value="Магадан">Магадан</option><option value="Магнитогорск">Магнитогорск</option><option value="Махачкала">Махачкала</option><option value="Минеральные Воды">Минеральные Воды</option><option value="Москва">Москва</option><option value="Мурманск">Мурманск</option><option value="Нальчик">Нальчик</option><option value="Нижневартовск">Нижневартовск</option><option value="Нижнекамск">Нижнекамск</option><option value="Нижний Новгород">Нижний Новгород</option><option value="Новокузнецк">Новокузнецк</option><option value="Новосибирск">Новосибирск</option><option value="Омск">Омск</option><option value="Оренбург">Оренбург</option><option value="Орск">Орск</option><option value="Пенза">Пенза</option><option value="Пермь">Пермь</option><option value="Петропавловск - Камчатский">Петропавловск - Камчатский</option><option value="Самара">Самара</option><option value="Санкт-Петербург">Санкт-Петербург</option><option value="Саранск">Саранск</option><option value="Саратов">Саратов</option><option value="Сочи">Сочи</option><option value="Ставрополь">Ставрополь</option><option value="Сургут">Сургут</option><option value="Сыктывкар">Сыктывкар</option><option value="Томск">Томск</option><option value="Тюмень">Тюмень</option><option value="Улан-удэ">Улан-удэ</option><option value="Ульяновск">Ульяновск</option><option value="Уфа">Уфа</option><option value="Хабаровск">Хабаровск</option><option value="Ханты-Мансийск">Ханты-Мансийск</option><option value="Чебоксары">Чебоксары</option><option value="Челябинск">Челябинск</option><option value="Элиста">Элиста</option><option value="Южно-Сахалинск">Южно-Сахалинск</option><option value="Якутск">Якутск</option></select><small id="departureStatus" class="micro" aria-live="polite">Проверяем текущие предложения из выбранного города.</small><small id="departureGeoStatus" class="micro" aria-live="polite">Город можно изменить вручную.</small></div>
-   <div class="field wide"><label for="destination">Страна / направление</label><input id="destination" name="destination" list="countryDatalist" placeholder="Все страны" maxlength="90" autocomplete="off"><datalist id="countryDatalist"></datalist></div>
+   <div class="field wide"><label for="destination">Страна / направление</label><input id="destination" name="destination" list="countryDatalist" placeholder="Все страны" maxlength="90" autocomplete="off" aria-describedby="countryScopeNotice"><datalist id="countryDatalist"></datalist><small id="countryScopeNotice" class="micro" aria-live="polite">Загружаем направления из города вылета…</small></div>
    <div class="field short"><label for="dateFrom">Вылет с</label><input id="dateFrom" name="dateFrom" type="date" aria-describedby="searchDateNotice"><small id="searchDateNotice" class="micro" aria-live="polite"></small></div>
    <div class="field short"><label for="dateTo">Вылет до</label><input id="dateTo" name="dateTo" type="date" aria-describedby="searchDateNotice"></div>
    <div class="field short"><label id="nightsLabel">Ночей</label><details class="nightPicker" id="nightPicker"><summary aria-labelledby="nightsLabel nightsSummary"><span id="nightsSummary">Любая длительность</span></summary><div class="nightPanel"><p>Выберите несколько вариантов. Число под ночами — свежие варианты по городу, стране и датам; тире — пока не найдены.</p><div id="nightChoices" class="nightChoices" role="group" aria-label="Количество ночей"></div><div class="nightActions"><button type="button" id="nightsClear">Сбросить</button><button type="button" id="nightsDone">Готово</button></div></div></details><select id="nights" name="nights" multiple hidden aria-hidden="true" tabindex="-1"><option value="0" selected>Любая длительность</option></select></div>
@@ -403,8 +403,60 @@ if(directHotelSearch.has("hotel")||directHotelSearch.has("country")){
  }
 }
 const datalist=$("countryDatalist");
-for(const c of sorted){const e=document.createElement("option");e.value=c.n;datalist.append(e);}
-// The 251-country lookup remains in the search datalist; no 251-card wall.
+// Directory labels are independent of price freshness. Never populate a
+// departure-city selector from the global hotel/country directory.
+let scopeDirectory=null,scopeObserved=0,scopeLastRequest=-Infinity,scopeInFlight=false,lastScopeOptions="";
+const scopeFold=s=>String(s||"").trim().toLocaleLowerCase("ru").replace(/ё/g,"е");
+function parseScopeDirectory(data,now=Date.now()){
+ const observed=Date.parse(data?.observed_at_utc);
+ if(data?.status!=="SCOPES_READY"||data.provider_requests!==0||!Number.isFinite(observed)||observed>now+30000||now-observed>86400000||!Array.isArray(data.origins)||data.origins.length>3000)return null;
+ const grouped=new Map();let total=0;
+ const label=s=>typeof s==="string"&&s.trim()===s&&s.length>0&&s.length<=200&&!/[<>{}\x00-\x1f]/.test(s);
+ for(const row of data.origins){
+  if(!label(row?.origin)||!Array.isArray(row.countries)||!row.countries.length||row.countries.some(s=>!label(s))||grouped.has(scopeFold(row.origin)))return null;
+  const unique=new Map(row.countries.map(c=>[scopeFold(c),c]));
+  if(unique.size!==row.countries.length||(total+=unique.size)>3000)return null;
+  grouped.set(scopeFold(row.origin),[...unique.values()]);
+ }
+ return total?{grouped,observed}:null;
+}
+function scopeDirectoryCurrent(now=Date.now()){return scopeDirectory!==null&&now-scopeObserved<=86400000&&scopeObserved<=now+30000;}
+function availableCountryNames(rows,origin){
+ const actual=[...window.JamaicaCountryOffers.countryCounts(rows,origin).keys()];
+ if(scopeDirectoryCurrent())return [...new Set([...(scopeDirectory.get(scopeFold(origin))||[]),...actual])];
+ return actual;
+}
+function refreshCountryChoices(rows,origin){
+ const names=availableCountryNames(rows,origin).sort(window.JamaicaCountryOffers.compareCountries);
+ const key=JSON.stringify([origin,scopeDirectoryCurrent(),names]);
+ if(key===lastScopeOptions)return;
+ lastScopeOptions=key;
+ datalist.replaceChildren(...names.map(name=>{const e=document.createElement("option");e.value=name;return e;}));
+ $("countryScopeNotice").textContent=scopeDirectoryCurrent()?(names.length?names.length+" направлений из выбранного города":"Нет подключённых направлений из этого города"):"Справочник обновляется. В списке только страны со свежими вариантами.";
+}
+function canRequestCountry(origin,name){
+ return !scopeDirectoryCurrent()||!name||(scopeDirectory.get(scopeFold(origin))||[]).some(c=>scopeFold(c)===scopeFold(name));
+}
+function allowedSearchCountry(rows,origin,name){
+ if(!name)return true;
+ const names=availableCountryNames(rows,origin);
+ const match=names.find(c=>scopeFold(c)===scopeFold(name)||scopeFold(name)==="оаэ"&&scopeFold(c)==="объединенные арабские эмираты");
+ if(match){$("destination").value=match;lastScopeOptions="";return true;}
+ $("countryScopeNotice").textContent=scopeDirectoryCurrent()?"Это направление не подключено для выбранного города. Выберите страну из списка.":"Справочник направлений ещё обновляется. Выберите страну из списка или попробуйте позже.";
+ $("destination").focus();return false;
+}
+async function refreshScopeDirectory(){
+ if(scopeInFlight||Date.now()-scopeLastRequest<(scopeDirectoryCurrent()?600000:30000))return;
+ scopeInFlight=true;scopeLastRequest=Date.now();
+ try{
+  const response=await fetch("https://jamaica-api.zordek555-6c3.workers.dev/api/scopes",{cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(5000)});
+  if(!response.ok)throw Error("SCOPE_DIRECTORY_HTTP");
+  const data=parseScopeDirectory(await response.json());
+  if(!data)throw Error("SCOPE_DIRECTORY_INVALID");
+  scopeDirectory=data.grouped;scopeObserved=data.observed;
+ }catch{/* Retain a still-current registry; never substitute global labels. */}
+ finally{scopeInFlight=false;sourceFilterOptions();renderSourceScanCoverage();}
+}
 let activeOffers=[],inventoryLoaded=false,inventoryError=false,inventoryLoading=true;
 function scrollToResults(){$("offers").scrollIntoView({behavior:"smooth",block:"start"});}
 function strictOffer(o,now){
@@ -503,13 +555,14 @@ form.addEventListener("submit",e=>{
  e.preventDefault();
  const datesValid=refreshDateBounds();
  if(!datesValid||!travelerUI.commit()||!form.reportValidity()){window.JamaicaDemandSearch?.cancel();return;}
+ if(!allowedSearchCountry(verifiedRows(),$("departure").value,$("destination").value.trim())){window.JamaicaDemandSearch?.cancel();return;}
  sourceFilterOptions();runSearch(true);
  if(typeof window.jamaicaUpdateHotels==="function")window.jamaicaUpdateHotels();
  if(typeof window.jamaicaUpdatePreviews==="function")window.jamaicaUpdatePreviews();
  openHistoryForSearch();
  requestFreshSearchCatalog();
  const demand=filters();
- if(window.JamaicaDemandSearch&&Travelers.isTwoAdults(demand.rooms)&&demand.origin){
+ if(window.JamaicaDemandSearch&&Travelers.isTwoAdults(demand.rooms)&&demand.origin&&canRequestCountry(demand.origin,demand.country)){
   window.JamaicaDemandSearch.start(demand,(message,status,count,coverage)=>{
    if(status==="INVALID_QUERY")message="Проверьте параметры поиска: город, направление, даты и число ночей.";
    if(status==="CACHE_UNAVAILABLE")message="Шлюз временно недоступен. Уже показанные предложения сохранены.";
@@ -710,8 +763,7 @@ function replaceFilterOptions(select,items,placeholder,wanted){
 }
 function catalogCountryOptions(rows,origin,sourceCountries,selected){
  const counts=window.JamaicaCountryOffers.countryCounts(rows,origin);
- const names=new Set([...counts.keys(),...sourceCountries.filter(x=>typeof x==="string"&&x.trim())]);
- if(selected)names.add(selected);
+ const names=new Set(sourceCountries.filter(x=>typeof x==="string"&&x.trim()));
  return [...names].sort((a,b)=>Number(counts.has(b))-Number(counts.has(a))||
    window.JamaicaCountryOffers.compareCountries(a,b)).map(name=>({
    value:name,label:name+" ("+(counts.has(name)?counts.get(name).toLocaleString("ru-RU"):"нет свежих туров")+")"
@@ -743,11 +795,10 @@ function sourceFilterOptions(){
    lengths.add(row.nights);
   }
  }
- // Searchable destinations are not offers. The full country directory stays in the main form.
- const preferred=["Таиланд","Китай","Вьетнам","Египет","Турция","ОАЭ","Индия","Индонезия","Шри-Ланка","Россия","Сейшелы","Мальдивы"];
- const searchNames=[...preferred.filter(name=>countries.some(c=>c.n===name)),
-   ...countries.map(c=>c.n),
-   ...(origin==="иркутск"?lastSourceCoverage.map(x=>x.country):[])];
+ // A country without a fresh price may be searched only if registered from this city.
+ const searchNames=availableCountryNames(rows,origin);
+ refreshCountryChoices(rows,origin);
+ void refreshScopeDirectory();
  const countryOptions=catalogCountryOptions(rows,origin,searchNames,formCountry);
  replaceFilterOptions(sidebarCountry,countryOptions,"Все страны",formCountry);
  if(lastFilterCountry!==formCountry)sidebarResort.value="";
@@ -1105,7 +1156,8 @@ function renderMonthShortcuts(){
 function renderSourceScanCoverage(){
  refreshSourceCoverage();
  const root=$("sourceSearchCoverage"),chips=$("sourceSearchCountryChips");
- const countries=$("departure").value==="Иркутск"?lastSourceCoverage:[];
+ const allowed=new Set(availableCountryNames(verifiedRows(),$("departure").value));
+ const countries=$("departure").value==="Иркутск"?lastSourceCoverage.filter(x=>allowed.has(x.country)):[];
  root.hidden=!countries.length;
  if(!countries.length){$("observedMonthChoices").replaceChildren();return;}
  if(!sourceCoverageFirstExpanded){root.open=true;sourceCoverageFirstExpanded=true;}
@@ -2132,7 +2184,8 @@ $("deleteLocalSearch").addEventListener("click",()=>{
  updateSavedSearchControls();
 });
 updateSavedSearchControls();
-if(bgApiRows.length){previewsLoaded=true;sourceFilterOptions();renderTourPreviews(true);}
+sourceFilterOptions();
+if(bgApiRows.length){previewsLoaded=true;renderTourPreviews(true);}
 refreshCatalog();
 // A late IP hint must never override a customer who has begun searching.
 form.addEventListener("pointerdown",()=>{departureUserInteracted=true;},{once:true});
