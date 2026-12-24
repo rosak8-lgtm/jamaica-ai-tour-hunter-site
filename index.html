@@ -550,6 +550,12 @@ $("departure").addEventListener("change",()=>{
  if(typeof window.jamaicaUpdatePreviews==="function")window.jamaicaUpdatePreviews();
  requestFreshSearchCatalog();
 });
+let demandNoticeBase=null;
+function refreshDemandNotice(){
+ if(!demandNoticeBase||$("demandSearchStatus").classList.contains("hide"))return;
+ const {message,coverage}=demandNoticeBase;
+ $("demandSearchMessage").textContent=message+" · Подходящих справочных карточек: "+selectedBgReferenceCount+(coverage?" · Выбрано "+coverage.admitted+(coverage.total?" из "+coverage.total:"")+" направлений. Остальные ещё не проверены.":"");
+}
 form.addEventListener("submit",e=>{
  departureUserInteracted=true;
  e.preventDefault();
@@ -566,10 +572,11 @@ form.addEventListener("submit",e=>{
   window.JamaicaDemandSearch.start(demand,(message,status,count,coverage)=>{
    if(status==="INVALID_QUERY")message="Проверьте параметры поиска: город, направление, даты и число ночей.";
    if(status==="CACHE_UNAVAILABLE")message="Шлюз временно недоступен. Уже показанные предложения сохранены.";
-   $("demandSearchStatus").classList.remove("hide");$("demandSearchMessage").textContent=message+(count?" · Справочных карточек: "+count:"")+(coverage?" · Выбрано "+coverage.admitted+(coverage.total?" из "+coverage.total:"")+" направлений. Остальные ещё не проверены.":"");
+   demandNoticeBase={message,coverage};
+   $("demandSearchStatus").classList.remove("hide");refreshDemandNotice();
   },rows=>{
    bgApiRows=mergeBgReferenceRows(bgApiRows,rows);previewsLoaded=true;sourceFilterOptions();renderTourPreviews(true);
-  });
+  },()=>selectedBgReferenceCount);
  }else{window.JamaicaDemandSearch?.cancel();$("demandSearchStatus").classList.add("hide");}
 });
 form.addEventListener("input",()=>{window.JamaicaDemandSearch?.cancel();$("demandSearchStatus").classList.add("hide");});
@@ -850,7 +857,7 @@ let previewTruncated=false,previewCandidateTotal=0;
 let previewLoadSerial=0,previewFullLoaded=true;
 let catalogRefreshInFlight=false;
 let lastCatalogRefreshAt=0, searchRefreshTimer=null;
-let selectedMatchCount=0;
+let selectedMatchCount=0,selectedBgReferenceCount=0;
 
 const fullCountryNames=JSON.parse(document.getElementById("countries-data").textContent)
   .map(c=>c.n).filter(name=>typeof name==="string");
@@ -1480,6 +1487,8 @@ function renderTourPreviewsBody(reset){
  if(!country&&!(sortMode==="price"&&partyTwoAdults))list=interleaveCountries(list);
  const variantTotal=list.length,hotelGroups=window.JamaicaCommercial.group(list);
  selectedMatchCount=variantTotal;
+ selectedBgReferenceCount=new Set(list.filter(x=>window.JamaicaBgApiReference.eligible(x)).map(x=>x.id)).size;
+ refreshDemandNotice();
  if(reset)renderPriceCalendar(calendarScope,partyTwoAdults);
  const grouped=$("groupHotels").checked;
  const groupsByKey=new Map(hotelGroups.map(g=>[window.JamaicaCommercial.key(g.representative),g]));

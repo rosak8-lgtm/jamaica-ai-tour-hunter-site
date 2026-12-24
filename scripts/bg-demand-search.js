@@ -22,16 +22,15 @@ function pollDelay(status,elapsed,failures){
  if(elapsed<15000)return status==="RUNNING"?1250:2000;
  return 5000;
 }
-async function start(q,notify,onRows){
+async function start(q,notify,onRows,getExactCount){
  const serial=++active;
  if(!q||typeof q.origin!=="string"||typeof q.country!=="string"||!q.origin.trim())return;
  const data={origin:q.origin.trim(),country:q.country.trim(),...(q.date?{dateFrom:q.date}:{}),...(q.dateTo?{dateTo:q.dateTo}:{}),...(Array.isArray(q.nights)&&q.nights.length?{nights:q.nights}:{} )};
  notify("Ищем доступные варианты…","STARTING",0);
- let total=0;
+ let total=0,fullCatalog=null;
  const seen=new Map();
- const handle=x=>{
-  if(serial!==active)return false;
-  const r=Array.isArray(x?.results)?x.results.filter(a=>root.JamaicaBgApiReference.eligible(a)):[];
+ const exactCount=fallback=>typeof getExactCount==="function"?Math.max(0,Number(getExactCount())||0):fallback;
+ const mergeRows=r=>{
   // The page re-renders and resets pagination on each callback. Unchanged
   // reference rows need no extra render. New price/time always reaches UI.
   const changed=r.filter(a=>{
@@ -40,14 +39,35 @@ async function start(q,notify,onRows){
    seen.set(a.id,stamp);return true;
   });
   if(changed.length)onRows(changed);
+ };
+ const handle=async x=>{
+  if(serial!==active)return false;
+  const raw=Array.isArray(x?.results)?x.results:[];
+  const r=raw.filter(a=>root.JamaicaBgApiReference.eligible(a));
+  mergeRows(r);
+  const running=["QUEUED","RUNNING"].includes(x?.status)&&isId(x.job_id)||x?.status==="BROAD_RUNNING"&&!!ids(x);
+  // The gateway returns only the cheapest 100 for the basic route. Hotel,
+  // resort and budget filters belong to the grid. If the basic result was
+  // truncated and the actual grid is empty, fetch the existing public
+  // catalog once, without another job or supplier request.
+  if(!fullCatalog&&typeof getExactCount==="function"&&exactCount(0)===0&&Number.isInteger(x?.count)&&x.count>raw.length&&typeof root.JamaicaBgApiReference.load==="function"){
+   fullCatalog=Promise.resolve().then(()=>root.JamaicaBgApiReference.load()).then(rows=>{
+    if(serial===active&&Array.isArray(rows))mergeRows(rows.filter(a=>root.JamaicaBgApiReference.eligible(a)));
+   }).catch(()=>{});
+  }
+  if(!running&&fullCatalog){
+   if(exactCount(0)===0)notify("Проверяем полный актуальный каталог…","CATALOG_CHECK",0);
+   await fullCatalog;
+   if(serial!==active)return false;
+  }
   if(Number.isInteger(x?.scope_total)&&x.scope_total>0)total=x.scope_total;
   const coverage=Number.isInteger(x?.scope_admitted)?{admitted:x.scope_admitted,total}:undefined;
-  view(x?.status,notify,r.length,coverage);
-  return ["QUEUED","RUNNING"].includes(x?.status)&&isId(x.job_id)||x?.status==="BROAD_RUNNING"&&!!ids(x);
+  view(x?.status,notify,exactCount(r.length),coverage);
+  return running;
  };
  try{
   let x=await request(BASE,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
-  if(!handle(x))return;
+  if(!await handle(x))return;
   const path=ids(x)?"broad/"+ids(x).join(","):x.job_id,deadline=Date.now()+900000,started=Date.now();
   let failures=0;
   while(serial===active&&Date.now()<deadline){
@@ -64,10 +84,11 @@ async function start(q,notify,onRows){
    if(serial!==active)return;
    if(Date.now()>=deadline)break;
    failures=0;
-   if(!handle(x))return;
+   if(!await handle(x))return;
   }
   if(serial===active)view("EXPIRED",notify);
  }catch{if(serial===active)view("SEARCH_NOT_RUNNING",notify);}
 }
 root.JamaicaDemandSearch=Object.freeze({start,cancel});
 })(globalThis);
+
