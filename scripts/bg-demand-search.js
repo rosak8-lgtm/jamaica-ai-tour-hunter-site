@@ -1,6 +1,7 @@
 /* Asynchronous website search; never talks directly to a tour operator. */
 (function(root){"use strict";
 const BASE="https://jamaica-api.zordek555-6c3.workers.dev/api/jobs";
+const QUICK_CACHE=BASE.replace(/jobs$/,"search");
 let active=0;
 const isId=s=>typeof s==="string"&&/^[a-f0-9]{32}$/.test(s);
 const text={BROAD_RUNNING:"Идёт поиск по нескольким направлениям. Результаты добавляются по мере проверки.",BROAD_COMPLETE:"Проверка выбранных направлений завершилась. Это не полный каталог оператора.",QUEUED:"Запрос в очереди. Проверяем цены по выбранному направлению.",RUNNING:"Туроператор обрабатывает запрос. Подходящие варианты появятся по мере проверки.",COMPLETE:"Проверка выбранных прайс-листов завершилась. Показанные цены справочные, наличие требует уточнения.",REFERENCE_CACHE:"Показаны справочные цены из каталога. Подтверждение наличия ещё не получено.",COMPLETE_CACHE:"Показаны справочные цены из каталога. Подтверждение наличия ещё не получено.",HOLD:"Проверка временно остановлена. Справочные цены не подтверждают наличие.",EXPIRED:"Время поиска истекло. Можно повторить поиск.",QUEUE_FULL:"Поисковая очередь занята. Повторите позже.",SEARCH_NOT_RUNNING:"Фоновая проверка сейчас недоступна. Вы можете изменить параметры или обратиться к менеджеру.",SCOPE_NOT_REGISTERED:"Направление пока не подключено к автоматической проверке.",SCOPES_NOT_CURRENT:"Обновляется справочник направлений."};
@@ -65,8 +66,27 @@ async function start(q,notify,onRows,getExactCount){
   view(x?.status,notify,exactCount(r.length),coverage);
   return running;
  };
+ // Give a fresh exact cache hit a fast path independent of the POST's
+ // CORS preflight, registry/lease validation and job admission. Only one
+ // read-only D1 lookup, only when the visible exact grid is still empty.
+ // The original POST/poll protocol remains the authority for live status.
+ let admissionPending=true;
+ if(data.country&&typeof getExactCount==="function"&&exactCount(0)===0){
+  const params=new URLSearchParams({origin:data.origin,country:data.country,
+   ...(data.dateFrom?{dateFrom:data.dateFrom}:{}),...(data.dateTo?{dateTo:data.dateTo}:{}),
+   ...(data.nights?{nights:data.nights.join(",")}:{}),limit:"200"});
+  void request(QUICK_CACHE+"?"+params.toString(),{method:"GET"}).then(x=>{
+   if(serial!==active||x?.status!=="CACHE_HIT"||x.provider_requests!==0||x.results_are_reference_only!==true||x.booking_allowed!==false||x.verified_count!==0||!Array.isArray(x.results)||x.results.length>200)return;
+   const fold=s=>String(s||"").trim().toLocaleLowerCase("ru");
+   const rows=x.results.filter(a=>root.JamaicaBgApiReference.eligible(a)&&fold(a.origin)===fold(data.origin)&&fold(a.country)===fold(data.country)&&(!data.dateFrom||a.depart_date>=data.dateFrom)&&(!data.dateTo||a.depart_date<=data.dateTo)&&(!data.nights||data.nights.includes(a.nights)));
+   if(!rows.length)return;
+   mergeRows(rows);
+   if(admissionPending&&exactCount(0)>0)view("REFERENCE_CACHE",notify,exactCount(0));
+  }).catch(()=>{});
+ }
  try{
   let x=await request(BASE,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+  admissionPending=false;
   if(!await handle(x))return;
   const path=ids(x)?"broad/"+ids(x).join(","):x.job_id,deadline=Date.now()+900000,started=Date.now();
   let failures=0;
@@ -87,7 +107,7 @@ async function start(q,notify,onRows,getExactCount){
    if(!await handle(x))return;
   }
   if(serial===active)view("EXPIRED",notify);
- }catch{if(serial===active)view("SEARCH_NOT_RUNNING",notify);}
+ }catch{admissionPending=false;if(serial===active)view("SEARCH_NOT_RUNNING",notify);}
 }
 root.JamaicaDemandSearch=Object.freeze({start,cancel});
 })(globalThis);
