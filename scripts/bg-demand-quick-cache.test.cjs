@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const ref=fs.readFileSync(__dirname+'/bg-api-reference.js','utf8'),orig=fs.readFileSync(__dirname+'/bg-demand-search.js','utf8');
-const stamp=new Date().toISOString(),id='a'.repeat(32),date='2027-06-12';
+const stamp=new Date().toISOString(),id='a'.repeat(32),date=new Date(Date.now()+30*86400000).toISOString().slice(0,10),otherDate=new Date(Date.now()+31*86400000).toISOString().slice(0,10);
 const card={id:'bg_'+'1'.repeat(24),hotel_id:'100000000000',hotel:'Hotel',origin:'Иркутск',country:'Вьетнам',resort:'Нячанг',room:'DBL',depart_date:date,nights:9,status:'BG_API_PRICE_REFERENCE_ONLY',price_source:'BG_OFFICIAL_API_DIRECT_ECONOMY',price_reference_party:'TWO_ADULTS',price_reference_rub:150000,price_observed_at_utc:stamp,bookable:false,quote_verified:false,availability_verified:false,flight_verified:false,evidence:{evidence_type:'REPLAYED_OFFICIAL_BG_API',priority_price_list:true,direct_economy_both_directions:true,hotel_quota_positive:true,visual_proof:false,observed_at_utc:stamp,catalog_observed_at_utc:stamp}};
 const query={origin:card.origin,country:card.country,date,dateTo:date,nights:[9]};
 const response=results=>({status:'CACHE_HIT',provider_requests:0,results_are_reference_only:true,booking_allowed:false,verified_count:0,results,count:results.length});
@@ -27,7 +27,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
  assert.equal(h.rows.length,1);assert.equal(h.states.at(-1)[0],'REFERENCE_CACHE');assert.deepEqual(h.calls.map(x=>x[1]),['GET','POST']);
  const search=new URL(h.calls[0][0]);assert.equal(search.searchParams.get('nights'),'9');assert.equal(search.searchParams.get('dateFrom'),date);assert.equal(search.searchParams.get('limit'),'200');
  h.gate.resolve();await pending;assert.equal(h.states.at(-1)[0],'COMPLETE');
- for(const cache of [response([]),new Error('network'),{...response([card]),booking_allowed:true},{...response([card]),provider_requests:1},response([{...card,origin:'Москва'},{...card,nights:7},{...card,depart_date:'2027-06-13'},{...card,bookable:true}])]){
+ for(const cache of [response([]),new Error('network'),{...response([card]),booking_allowed:true},{...response([card]),provider_requests:1},response([{...card,origin:'Москва'},{...card,nights:7},{...card,depart_date:otherDate},{...card,bookable:true},{...card,price_observed_at_utc:new Date(Date.now()-901000).toISOString()}])]){
   h=harness({cache});pending=h.start();await tick();assert.equal(h.rows.length,0);h.gate.resolve();await pending;assert.equal(h.states.at(-1)[0],'COMPLETE');
  }
  h=harness({cached:1});pending=h.start();await tick();assert.deepEqual(h.calls.map(x=>x[1]),['POST']);h.gate.resolve();await pending;
