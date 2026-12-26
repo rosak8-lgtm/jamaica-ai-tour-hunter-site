@@ -39,7 +39,12 @@ async function start(q,notify,onRows,getExactCount){
    if(seen.get(a.id)===stamp)return false;
    seen.set(a.id,stamp);return true;
   });
-  if(changed.length)onRows(changed);
+  if(changed.length){
+   onRows(changed);
+   // Persist only the just-displayed public reference rows, without blocking
+   // their callback on storage. The live job protocol stays unchanged.
+   if(typeof root.JamaicaBgApiReference.rememberRows==="function")root.setTimeout(()=>root.JamaicaBgApiReference.rememberRows(changed),0);
+  }
  };
  const handle=async x=>{
   if(serial!==active)return false;

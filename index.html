@@ -126,7 +126,7 @@
 <h2>Найдите подходящий тур</h2>
 <p>Выберите отель и дату поездки. Указанные цены предварительные; стоимость, рейсы и наличие проверяются до оформления.</p></div>
 <div class="count" id="searchResultsCount" role="status">Загрузка вариантов…</div></div>
-<div class="offerBox hide" id="demandSearchStatus" role="status" aria-live="polite" style="margin-bottom:12px"><span class="offerIcon" aria-hidden="true">⏱</span><div><strong id="demandSearchMessage"></strong></div></div>
+<div class="offerBox hide" id="demandSearchStatus" role="status" aria-live="polite" style="margin-bottom:12px"><span class="offerIcon" aria-hidden="true">⏱</span><div><strong id="demandSearchMessage"></strong><br><a id="demandFirstCardLink" class="btn btnWhite hide" href="#previewCards" hidden>К найденным турам ↓</a></div></div>
 <div class="offerBox" id="searchProgress" role="status" style="margin-bottom:18px"><span class="offerIcon" aria-hidden="true">🔎</span><div><strong>Загружаем предложения</strong><p>Проверяем актуальные предложения. Если подходящих вариантов пока нет, измените параметры поиска.</p></div></div>
 <div class="resultsLayout">
  <aside class="resultsSidebar" aria-label="Фильтры найденных путешествий">
@@ -533,7 +533,7 @@ function runSearch(scroll=false){
  $("offerStatus").textContent=inventoryLoading?"Загрузка предложений…":inventoryLoaded?(activeOffers.length+" подтверждённых туров во всём каталоге. В выдаче только реальные цены и доступные места."):"Актуальные данные не загрузились — продажа закрыта.";
  if(scroll)scrollToResults();
 }
-let departureUserInteracted=false;
+let departureUserInteracted=false,searchTiming=null;
 $("departure").addEventListener("change",()=>{
  departureUserInteracted=true;
  try{window.JamaicaDepartureGeo.remember(localStorage,$("departure").value,[...$("departure").options].map(o=>o.value));}catch{}
@@ -543,7 +543,7 @@ $("departure").addEventListener("change",()=>{
  sidebarCountry.value="";sidebarResort.value="";lastFilterCountry="";
  // Browsing a different departure city is not consent to an all-country
  // live search. Refresh the existing public catalog without queue admission.
- window.JamaicaDemandSearch?.cancel();
+ searchTiming=null;window.JamaicaDemandSearch?.cancel();
  $("demandSearchStatus").classList.add("hide");
  sourceFilterOptions();runSearch(false);
  if(typeof window.jamaicaUpdateHotels==="function")window.jamaicaUpdateHotels();
@@ -551,17 +551,39 @@ $("departure").addEventListener("change",()=>{
  requestFreshSearchCatalog();
 });
 let demandNoticeBase=null;
+const secondsText=ms=>(ms/1000).toLocaleString("ru-RU",{minimumFractionDigits:1,maximumFractionDigits:1})+" с";
+function noteFirstRenderedCard(target){
+ const current=searchTiming;
+ if(!current||current.first!==null||current.scheduled||!target.querySelector("article.offerCard")||document.visibilityState!=="visible")return;
+ current.scheduled=true;
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+   if(searchTiming!==current)return;
+   current.scheduled=false;
+   if(!target.querySelector("article.offerCard")||document.visibilityState!=="visible")return;
+   current.first=performance.now()-current.started;
+   refreshDemandNotice();
+ }));
+}
 function refreshDemandNotice(){
  if(!demandNoticeBase||$("demandSearchStatus").classList.contains("hide"))return;
  const {message,coverage}=demandNoticeBase;
- $("demandSearchMessage").textContent=message+" · Подходящих справочных карточек: "+selectedBgReferenceCount+(coverage?" · Выбрано "+coverage.admitted+(coverage.total?" из "+coverage.total:"")+" направлений. Остальные ещё не проверены.":"");
+ const timing=searchTiming;
+ $("demandSearchMessage").textContent=message+" · Подходящих справочных карточек: "+selectedBgReferenceCount+
+   (timing?.first!=null?" · Первые карточки отрисованы за "+secondsText(timing.first):"")+
+   (timing?.complete!=null?" · Проверка завершена за "+secondsText(timing.complete):"")+
+   (coverage?" · Выбрано "+coverage.admitted+(coverage.total?" из "+coverage.total:"")+" направлений. Остальные ещё не проверены.":"");
+ $("demandFirstCardLink").hidden=selectedMatchCount===0;
+ $("demandFirstCardLink").classList.toggle("hide",selectedMatchCount===0);
 }
 form.addEventListener("submit",e=>{
+ const submittedAt=performance.now();
  departureUserInteracted=true;
  e.preventDefault();
  const datesValid=refreshDateBounds();
  if(!datesValid||!travelerUI.commit()||!form.reportValidity()){window.JamaicaDemandSearch?.cancel();return;}
  if(!allowedSearchCountry(verifiedRows(),$("departure").value,$("destination").value.trim())){window.JamaicaDemandSearch?.cancel();return;}
+ searchTiming={started:submittedAt,first:null,complete:null,scheduled:false};
+ demandNoticeBase=null;$("demandSearchStatus").classList.add("hide");
  sourceFilterOptions();runSearch(true);
  if(typeof window.jamaicaUpdateHotels==="function")window.jamaicaUpdateHotels();
  if(typeof window.jamaicaUpdatePreviews==="function")window.jamaicaUpdatePreviews();
@@ -572,6 +594,7 @@ form.addEventListener("submit",e=>{
   window.JamaicaDemandSearch.start(demand,(message,status,count,coverage)=>{
    if(status==="INVALID_QUERY")message="Проверьте параметры поиска: город, направление, даты и число ночей.";
    if(status==="CACHE_UNAVAILABLE")message="Шлюз временно недоступен. Уже показанные предложения сохранены.";
+   if(searchTiming&&["COMPLETE","BROAD_COMPLETE"].includes(status)&&searchTiming.complete===null)searchTiming.complete=performance.now()-searchTiming.started;
    demandNoticeBase={message,coverage};
    $("demandSearchStatus").classList.remove("hide");refreshDemandNotice();
   },rows=>{
@@ -579,7 +602,7 @@ form.addEventListener("submit",e=>{
   },()=>selectedBgReferenceCount);
  }else{window.JamaicaDemandSearch?.cancel();$("demandSearchStatus").classList.add("hide");}
 });
-form.addEventListener("input",()=>{window.JamaicaDemandSearch?.cancel();$("demandSearchStatus").classList.add("hide");});
+form.addEventListener("input",()=>{searchTiming=null;window.JamaicaDemandSearch?.cancel();$("demandSearchStatus").classList.add("hide");});
 
 async function loadOffers(){
  inventoryLoading=true;
@@ -1677,6 +1700,7 @@ function renderTourPreviewsBody(reset){
    frag.append(card);
  }
  target.append(frag);
+ noteFirstRenderedCard(target);
  previewVisible=Math.min(list.length,previewVisible+30);
  more.hidden=previewVisible>=list.length;
  const cityRows=verifiedRows().filter(x=>x.origin===$("departure").value);

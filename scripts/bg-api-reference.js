@@ -16,8 +16,41 @@ function parse(feed,now=Date.now()){
 }
 const EDGE="https://jamaica-api.zordek555-6c3.workers.dev/api/catalog";
 const SESSION_KEY="jamaica.bg.reference-session.v1";
+// Public reference rows received during an exact search are kept only
+// in this tab, independently of the complete published feed. Evidence and
+// the original observation timestamps are revalidated on every read.
+const QUERY_SESSION_KEY="jamaica.bg.reference-query-session.v1",QUERY_LIMIT=250;
+function readQueryRows(now=Date.now()){
+ try{
+  const raw=root.sessionStorage.getItem(QUERY_SESSION_KEY);
+  if(!raw||raw.length>400000)return [];
+  const saved=JSON.parse(raw);
+  if(saved?.schema!==QUERY_SESSION_KEY||!Number.isFinite(saved.stored_at)||now-saved.stored_at < -30000||now-saved.stored_at>900000||!Array.isArray(saved.rows)||saved.rows.length>QUERY_LIMIT)return [];
+  return saved.rows.filter(r=>eligible(r,now));
+ }catch{return [];}
+}
+function latestRows(rows,now=Date.now()){
+ const by=new Map();
+ for(const r of rows){
+  if(!eligible(r,now))continue;
+  const old=by.get(r.id);
+  if(!old||Date.parse(r.price_observed_at_utc)>Date.parse(old.price_observed_at_utc))by.set(r.id,r);
+ }
+ return [...by.values()];
+}
+function rememberRows(rows){
+ if(!Array.isArray(rows)||!rows.length)return;
+ const now=Date.now();
+ try{
+  const items=latestRows([...rows,...readQueryRows(now)],now).sort((a,b)=>Date.parse(b.price_observed_at_utc)-Date.parse(a.price_observed_at_utc)).slice(0,QUERY_LIMIT);
+  const value=JSON.stringify({schema:QUERY_SESSION_KEY,stored_at:now,rows:items});
+  if(value.length<=400000)root.sessionStorage.setItem(QUERY_SESSION_KEY,value);
+ }catch{}
+}
 function cached(){
- try{const raw=root.sessionStorage.getItem(SESSION_KEY);return raw&&raw.length<=2000000?parse(JSON.parse(raw)):[];}catch{return [];}
+ const now=Date.now();let full=[];
+ try{const raw=root.sessionStorage.getItem(SESSION_KEY);if(raw&&raw.length<=2000000)full=parse(JSON.parse(raw),now);}catch{}
+ return latestRows([...full,...readQueryRows(now)],now);
 }
 function remember(feed){
  const rows=parse(feed);
@@ -27,12 +60,18 @@ function remember(feed){
  }catch{}
  return rows;
 }
-async function load(){
+let loading=null;
+function load(){
+ if(loading)return loading;
+ loading=loadOnce().finally(()=>{loading=null;});
+ return loading;
+}
+async function loadOnce(){
  try{
   const res=await fetch(EDGE,{cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(8000)});
   if(res.ok){const feed=await res.json();if(feed&&feed.schema===SCHEMA&&Array.isArray(feed.previews))return remember(feed);}
  }catch{}
  try{const res=await fetch("./bg-api-reference.json",{cache:"no-store",signal:AbortSignal.timeout(3000)});return res.ok?remember(await res.json()):[];}catch{return [];}
 }
-root.JamaicaBgApiReference=Object.freeze({eligible,parse,load,cached});
+root.JamaicaBgApiReference=Object.freeze({eligible,parse,load,cached,rememberRows});
 })(globalThis);
