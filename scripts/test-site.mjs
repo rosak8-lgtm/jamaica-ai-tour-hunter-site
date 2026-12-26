@@ -816,3 +816,6 @@ assert.ok(page.includes('Это не означает, что у туропер�
  page.includes('Каталог загружен не полностью. Проверяем доступные разделы')&&
  page.includes('const hasCity=verifiedRows().some(x=>x.origin===city)'),
  'Distinguish city data gap and incomplete publication from no filter match');
+
+// Exercise the read-only exact-cache race without real supplier traffic.
+await (await import('./bg-demand-quick-cache.test.cjs')).default;
