@@ -22,7 +22,7 @@ function harness({cache=response([card]),cached=0,post={status:'COMPLETE',result
  return {calls,rows,states,gate,cacheGate,start:q=>ctx.JamaicaDemandSearch.start(q||query,(_,status,n)=>states.push([status,n]),r=>rows.push(...r),count),cancel:()=>ctx.JamaicaDemandSearch.cancel()};
 }
 const tick=()=>new Promise(r=>setImmediate(r));
-(async()=>{
+module.exports=(async()=>{
  let h=harness(),pending=h.start();await tick();
  assert.equal(h.rows.length,1);assert.equal(h.states.at(-1)[0],'REFERENCE_CACHE');assert.deepEqual(h.calls.map(x=>x[1]),['GET','POST']);
  const search=new URL(h.calls[0][0]);assert.equal(search.searchParams.get('nights'),'9');assert.equal(search.searchParams.get('dateFrom'),date);assert.equal(search.searchParams.get('limit'),'200');
