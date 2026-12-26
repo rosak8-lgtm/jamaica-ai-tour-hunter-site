@@ -819,3 +819,5 @@ assert.ok(page.includes('Это не означает, что у туропер�
 
 // Exercise the read-only exact-cache race without real supplier traffic.
 await (await import('./bg-demand-quick-cache.test.cjs')).default;
+
+await (await import('./bg-reference-session-timing.test.cjs')).default;
