@@ -12,19 +12,42 @@ async function request(url,init){
  if(init.method==="GET"&&(r.status===408||r.status>=500&&r.status<=599))throw new Error("STATUS_TEMPORARY");
  return await r.json();
 }
-function cancel(){active++;}
-/* A fast, bounded first-result window, then the original slower polling.
-   Background tabs and transient failures do not consume the fast window. */
+let wakePending=null;
+function cancel(){active++;if(wakePending)wakePending();}
+/* Keep the foreground single-job fast window through the typical 30-40s
+   search. Hidden tabs, errors and multi-scope searches remain bounded.
+   A visibility wake checks the same existing job ID, never creates a job. */
 function pollDelay(status,elapsed,failures){
  const hidden=root.document?.visibilityState==="hidden";
  if(hidden||elapsed>=60000)return 15000;
  if(failures)return 5000;
  if(status==="BROAD_RUNNING")return elapsed<15000?2500:5000;
- if(elapsed<15000)return status==="RUNNING"?1250:2000;
+ if(elapsed<45000)return status==="RUNNING"?1250:2000;
  return 5000;
 }
+function waitForPoll(delay,allowResume){
+ return new Promise(resolve=>{
+  const doc=root.document;
+  let timer,done=false,wasHidden=doc?.visibilityState==="hidden";
+  const finish=()=>{
+   if(done)return;
+   done=true;
+   if(timer!==undefined)root.clearTimeout?.(timer);
+   doc?.removeEventListener?.("visibilitychange",onVisibility);
+   if(wakePending===finish)wakePending=null;
+   resolve();
+  };
+  const onVisibility=()=>{
+   if(doc.visibilityState==="hidden"){wasHidden=true;return;}
+   if(wasHidden&&doc.visibilityState==="visible"&&allowResume)finish();
+  };
+  wakePending=finish;
+  doc?.addEventListener?.("visibilitychange",onVisibility);
+  timer=setTimeout(finish,delay);
+ });
+}
 async function start(q,notify,onRows,getExactCount){
- const serial=++active;
+ cancel();const serial=active;
  if(!q||typeof q.origin!=="string"||typeof q.country!=="string"||!q.origin.trim())return;
  const data={origin:q.origin.trim(),country:q.country.trim(),...(q.date?{dateFrom:q.date}:{}),...(q.dateTo?{dateTo:q.dateTo}:{}),...(Array.isArray(q.nights)&&q.nights.length?{nights:q.nights}:{} )};
  notify("Ищем доступные варианты…","STARTING",0);
@@ -96,7 +119,7 @@ async function start(q,notify,onRows,getExactCount){
   const path=ids(x)?"broad/"+ids(x).join(","):x.job_id,deadline=Date.now()+900000,started=Date.now();
   let failures=0;
   while(serial===active&&Date.now()<deadline){
-   await new Promise(resolve=>setTimeout(resolve,pollDelay(x?.status,Date.now()-started,failures)));
+   await waitForPoll(pollDelay(x?.status,Date.now()-started,failures),failures===0);
    if(serial!==active||Date.now()>=deadline)break;
    try{x=await request(BASE+"/"+path,{method:"GET"});}
    catch{
